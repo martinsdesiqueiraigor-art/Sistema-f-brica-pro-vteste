@@ -371,19 +371,43 @@ export default function App() {
   };
 
   // ============================================
-  // FUNÇÕES MES CHÃO DE FÁBRICA (FUSÃO APP 2)
+  // FUNÇÕES MES CHÃO DE FÁBRICA (REGRAS DE APONTAMENTO)
   // ============================================
 
   // 1. Iniciar Produção em uma Máquina (MES)
   const handleIniciarProducao = (numOp: string, numeroEtapa: number, codigoMaquina: string) => {
-    // Checar se a máquina está parada
+    // REGRA 1: Checar se a máquina está em Parada Ativa (Andon)
     const maquinaParada = paradas.find((p) => p.codigoMaquina === codigoMaquina && p.status === 'Ativa');
     if (maquinaParada) {
       addNotificacao(
-        `⛔ Máquina ${codigoMaquina} está parada no momento por: ${maquinaParada.motivo}!`,
+        `⛔ Máquina ${codigoMaquina} está parada no momento por: ${maquinaParada.motivo}! Retome a máquina antes de apontar.`,
         'error'
       );
       return;
+    }
+
+    // REGRA 2: Checar se a máquina já está ocupada por outro apontamento ativo (Máquina em Uso Exclusivo)
+    const maquinaOcupada = apontamentos.find(
+      (a) => a.codigoMaquina === codigoMaquina && a.status === 'Ativo'
+    );
+    if (maquinaOcupada) {
+      addNotificacao(
+        `⛔ Máquina ${codigoMaquina} já está ocupada na OP ${maquinaOcupada.numOp} (Etapa ${maquinaOcupada.numeroEtapa} - Operador: ${maquinaOcupada.operadorNome})!`,
+        'error'
+      );
+      return;
+    }
+
+    // REGRA 3 (POLÍTICA MULTI-MÁQUINA): Operadores podem conduzir múltiplas tarefas simultâneas em postos distintos
+    // (ex: operando centro de usinagem e serra em paralelo)
+    const tarefasAtivasOperador = apontamentos.filter(
+      (a) => a.operadorMatricula === operadorAtivo.matricula && a.status === 'Ativo'
+    );
+    if (tarefasAtivasOperador.length > 0) {
+      addNotificacao(
+        `ℹ️ Modo Multi-Máquina: Operador ${operadorAtivo.nome} agora possui ${tarefasAtivasOperador.length + 1} atividades simultâneas ativas.`,
+        'warning'
+      );
     }
 
     const op = ordens.find((o) => o.id === numOp);
@@ -392,8 +416,39 @@ export default function App() {
       return;
     }
 
-    const etapa = op.etapas?.find((e) => e.numeroEtapa === numeroEtapa);
-    const descricao = etapa ? etapa.descricaoEtapa : `Operação Etapa ${numeroEtapa}`;
+    const etapas = op.etapas || [];
+    const etapaIndex = etapas.findIndex((e) => e.numeroEtapa === numeroEtapa);
+    if (etapaIndex === -1) {
+      addNotificacao(`Etapa ${numeroEtapa} não foi localizada no roteiro da OP ${numOp}.`, 'error');
+      return;
+    }
+
+    const etapaAtual = etapas[etapaIndex];
+
+    // REGRA 4: Checar se a etapa atual já está concluída ou sem saldo residual
+    if (etapaAtual.statusExecucao === 'Concluída' || etapaAtual.saldoResidual <= 0) {
+      addNotificacao(
+        `⛔ A Etapa ${numeroEtapa} (${etapaAtual.descricaoEtapa}) já está 100% concluída com saldo residual zero!`,
+        'error'
+      );
+      return;
+    }
+
+    // REGRA 5 (FLUXO CONTÍNUO / SOBREPOSIÇÃO DE ETAPAS):
+    // Qualquer etapa pode iniciar a produção se a etapa anterior já foi iniciada (status !== 'Pendente')
+    // Não precisa aguardar a conclusão total da etapa anterior!
+    if (etapaIndex > 0) {
+      const etapaAnterior = etapas[etapaIndex - 1];
+      if (etapaAnterior.statusExecucao === 'Pendente') {
+        addNotificacao(
+          `⛔ Etapa ${numeroEtapa} Bloqueada: A Etapa anterior ${etapaAnterior.numeroEtapa} (${etapaAnterior.descricaoEtapa}) ainda está 'Pendente'. Inicie a etapa anterior antes de iniciar esta etapa!`,
+          'error'
+        );
+        return;
+      }
+    }
+
+    const descricao = etapaAtual.descricaoEtapa;
 
     // Criar novo apontamento ativo
     const novoApontamento: ApontamentoMES = {
@@ -436,7 +491,7 @@ export default function App() {
     );
     registrarAuditoria(
       'Apontamento Iniciado (MES)',
-      `OP ${numOp} | Etapa ${numeroEtapa} | ${codigoMaquina} | Operador: ${operadorAtivo.nome} (#${operadorAtivo.matricula})`
+      `OP ${numOp} | Etapa ${numeroEtapa} (${descricao}) | Máq: ${codigoMaquina} | Operador: ${operadorAtivo.nome} (#${operadorAtivo.matricula})`
     );
   };
 
@@ -450,6 +505,90 @@ export default function App() {
     const ap = apontamentos.find((a) => a.id === idApontamento);
     if (!ap) return;
 
+    // REGRA 7: Quantidade não-negativa e maior que zero
+    if (qtdBoas < 0 || refugo < 0) {
+      addNotificacao('⛔ Quantidades de peças boas e refugos não podem ser negativas.', 'error');
+      return;
+    }
+
+    if (qtdBoas === 0 && refugo === 0) {
+      addNotificacao('⚠️ Informe ao menos 1 peça boa aprovada ou 1 refugo.', 'warning');
+      return;
+    }
+
+    // REGRA 8: Motivo obrigatório se houver refugo apontado
+    if (refugo > 0 && (!motivoRefugo || motivoRefugo.trim() === '')) {
+      addNotificacao(
+        '⚠️ Motivo do refugo é obrigatório para garantir o controle de qualidade e rastreabilidade.',
+        'warning'
+      );
+      return;
+    }
+
+    const op = ordens.find((o) => o.id === ap.numOp);
+    if (!op) {
+      addNotificacao('Ordem de Produção não encontrada.', 'error');
+      return;
+    }
+
+    const etapas = op.etapas || [];
+    const etapaIndex = etapas.findIndex((e) => e.numeroEtapa === ap.numeroEtapa);
+    const etapaAtual = etapaIndex !== -1 ? etapas[etapaIndex] : null;
+
+    // REGRA 9 (CRÍTICA): Não aceitar quantidade superior à executada na etapa anterior
+    if (etapaIndex > 0) {
+      const etapaAnterior = etapas[etapaIndex - 1];
+      const pecasBoasAnterior = apontamentos
+        .filter((a) => a.numOp === ap.numOp && a.numeroEtapa === etapaAnterior.numeroEtapa && a.status === 'Concluido')
+        .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+
+      const pecasJaApontadasNesta = apontamentos
+        .filter(
+          (a) =>
+            a.numOp === ap.numOp &&
+            a.numeroEtapa === ap.numeroEtapa &&
+            a.status === 'Concluido' &&
+            a.id !== idApontamento
+        )
+        .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+
+      const maximoPermitido =
+        etapaAnterior.statusExecucao === 'Concluída' || pecasBoasAnterior > 0
+          ? Math.max(0, pecasBoasAnterior - pecasJaApontadasNesta)
+          : Math.max(0, op.quantidade - pecasJaApontadasNesta);
+      const totalApontandoAgora = qtdBoas + refugo;
+
+      if (totalApontandoAgora > maximoPermitido) {
+        addNotificacao(
+          `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) excede o saldo disponível (${maximoPermitido} peças) da Etapa ${etapaAnterior.numeroEtapa}. Nenhuma etapa pode apontar quantidade superior à executada na etapa anterior!`,
+          'error'
+        );
+        return;
+      }
+    } else if (etapaAtual) {
+      // Primeira etapa: limite é a quantidade planejada da OP
+      const pecasJaApontadasNesta = apontamentos
+        .filter(
+          (a) =>
+            a.numOp === ap.numOp &&
+            a.numeroEtapa === ap.numeroEtapa &&
+            a.status === 'Concluido' &&
+            a.id !== idApontamento
+        )
+        .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+
+      const maximoPrimeira = Math.max(0, op.quantidade - pecasJaApontadasNesta);
+      const totalApontandoAgora = qtdBoas + refugo;
+
+      if (totalApontandoAgora > maximoPrimeira) {
+        addNotificacao(
+          `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) ultrapassa o saldo restante da OP (${maximoPrimeira} peças restantes de ${op.quantidade}).`,
+          'error'
+        );
+        return;
+      }
+    }
+
     // Atualizar OP e saldo residual da etapa
     setOrdens((prev) =>
       prev.map((o) => {
@@ -458,7 +597,8 @@ export default function App() {
           if (etapasAtualizadas.length > 0) {
             etapasAtualizadas = etapasAtualizadas.map((e) => {
               if (e.numeroEtapa === ap.numeroEtapa) {
-                const novoSaldo = Math.max(0, e.saldoResidual - qtdBoas);
+                // Baixa saldo residual considerando boas + refugo processados
+                const novoSaldo = Math.max(0, e.saldoResidual - (qtdBoas + refugo));
                 return {
                   ...e,
                   saldoResidual: novoSaldo,
@@ -498,7 +638,7 @@ export default function App() {
             ...a,
             qtdBoas,
             refugo,
-            motivoRefugo,
+            motivoRefugo: refugo > 0 ? motivoRefugo : undefined,
             dataHoraFim: new Date().toISOString(),
             status: 'Concluido' as const,
           };
@@ -508,12 +648,12 @@ export default function App() {
     );
 
     addNotificacao(
-      `✅ Apontamento concluído: ${qtdBoas} peças boas apontadas na OP ${ap.numOp}!`,
+      `✅ Apontamento concluído: ${qtdBoas} peças boas e ${refugo} refugo(s) apontados na OP ${ap.numOp}!`,
       'success'
     );
     registrarAuditoria(
       'Apontamento Finalizado (MES)',
-      `OP ${ap.numOp} | Etapa ${ap.numeroEtapa} | Boas: ${qtdBoas} | Refugo: ${refugo} | Operador: ${operadorAtivo.nome}`
+      `OP ${ap.numOp} | Etapa ${ap.numeroEtapa} | Boas: ${qtdBoas} | Refugo: ${refugo}${motivoRefugo ? ` (Motivo: ${motivoRefugo})` : ''} | Operador: ${operadorAtivo.nome}`
     );
   };
 
@@ -618,21 +758,125 @@ export default function App() {
     observacoes?: string;
   }) => {
     if (dados.id) {
-      // Edição
+      // Edição de OP existente pelo PCP
+      let houveReabertura = false;
+      let progressoFinal = 0;
+
       setOrdens((prev) =>
         prev.map((o) => {
           if (o.id === dados.id) {
+            const quantidadeAnterior = o.quantidade;
+            const novaQuantidade = dados.quantidade;
+
+            // Recalcular saldo residual e status de execução de cada etapa do roteiro
+            let etapasAtualizadas = o.etapas || [];
+            if (etapasAtualizadas.length > 0) {
+              etapasAtualizadas = etapasAtualizadas.map((et) => {
+                // Total de peças boas + refugos já concluídos nesta etapa
+                const pecasProcessadas = apontamentos
+                  .filter((a) => a.numOp === o.id && a.numeroEtapa === et.numeroEtapa && a.status === 'Concluido')
+                  .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+
+                // Novo saldo residual necessário para atingir o lote alterado
+                const novoSaldo = Math.max(0, novaQuantidade - pecasProcessadas);
+
+                // Determinar status de execução da etapa com o novo saldo
+                let novoStatusExecucao: 'Pendente' | 'Em Execução' | 'Concluída' = et.statusExecucao;
+                if (novoSaldo === 0) {
+                  novoStatusExecucao = 'Concluída';
+                } else {
+                  // Se o saldo voltou a ser maior que zero:
+                  const temApontamentoAtivo = apontamentos.some(
+                    (a) => a.numOp === o.id && a.numeroEtapa === et.numeroEtapa && a.status === 'Ativo'
+                  );
+                  if (temApontamentoAtivo) {
+                    novoStatusExecucao = 'Em Execução';
+                  } else if (pecasProcessadas > 0) {
+                    novoStatusExecucao = 'Em Execução';
+                  } else {
+                    novoStatusExecucao = 'Pendente';
+                  }
+                }
+
+                return {
+                  ...et,
+                  saldoResidual: novoSaldo,
+                  statusExecucao: novoStatusExecucao,
+                };
+              });
+            }
+
+            // Calcular progresso real da OP
+            let novoProgresso = o.progresso;
+            let novoStatus: StatusOrdem = dados.status;
+
+            if (etapasAtualizadas.length > 0) {
+              const etapaFinal = etapasAtualizadas[etapasAtualizadas.length - 1];
+              const pecasEtapaFinal = apontamentos
+                .filter((a) => a.numOp === o.id && a.numeroEtapa === etapaFinal.numeroEtapa && a.status === 'Concluido')
+                .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+
+              // O progresso real é o rendimento na etapa final sobre a nova meta
+              novoProgresso = Math.min(100, Math.max(0, Math.round((pecasEtapaFinal / novaQuantidade) * 100)));
+
+              const temSaldoResidual = etapasAtualizadas.some((e) => e.saldoResidual > 0);
+
+              if (temSaldoResidual) {
+                // Se ainda há peças pendentes a produzir, a OP NÃO PODE estar concluída!
+                if (o.status === 'concluido' || dados.status === 'concluido') {
+                  novoStatus = pecasEtapaFinal > 0 ? 'producao' : 'planejado';
+                  houveReabertura = true;
+                }
+              } else {
+                novoStatus = 'concluido';
+                novoProgresso = 100;
+              }
+            } else {
+              // OP sem etapas detalhadas
+              if (novaQuantidade > quantidadeAnterior && o.status === 'concluido') {
+                novoProgresso = Math.min(99, Math.round((quantidadeAnterior / novaQuantidade) * 100));
+                novoStatus = 'producao';
+                houveReabertura = true;
+              }
+            }
+
+            progressoFinal = novoProgresso;
+
+            // Determinar etapa atual descritiva
+            const primeiraEtapaComSaldo = etapasAtualizadas.find((e) => e.saldoResidual > 0);
+            const novaEtapaAtual = primeiraEtapaComSaldo
+              ? `Etapa ${primeiraEtapaComSaldo.numeroEtapa} - ${primeiraEtapaComSaldo.descricaoEtapa} (Saldo: ${primeiraEtapaComSaldo.saldoResidual} un)`
+              : novoStatus === 'concluido'
+              ? 'Concluída e Liberada'
+              : o.etapaAtual;
+
             return {
               ...o,
               ...dados,
-              progresso: dados.status === 'concluido' ? 100 : o.progresso,
+              quantidade: novaQuantidade,
+              etapas: etapasAtualizadas,
+              progresso: novoProgresso,
+              status: novoStatus,
+              etapaAtual: novaEtapaAtual,
             };
           }
           return o;
         })
       );
-      addNotificacao(`✏️ Ordem de Produção ${dados.id} atualizada com sucesso!`, 'success');
-      registrarAuditoria('OP Atualizada', `${dados.id} - ${dados.produto} (${dados.quantidade} un)`);
+
+      if (houveReabertura) {
+        addNotificacao(
+          `🔄 Lote da OP ${dados.id} alterado para ${dados.quantidade} un. Status reaberto para PRODUÇÃO e progresso recalculado para ${progressoFinal}%!`,
+          'warning'
+        );
+        registrarAuditoria(
+          'OP Reaberta por Alteração de Lote (PCP)',
+          `${dados.id} - Lote alterado para ${dados.quantidade} un. Saldo residual reinjetado nas etapas e progresso recalculado.`
+        );
+      } else {
+        addNotificacao(`✏️ Ordem de Produção ${dados.id} atualizada com sucesso!`, 'success');
+        registrarAuditoria('OP Atualizada', `${dados.id} - ${dados.produto} (${dados.quantidade} un)`);
+      }
     } else {
       // Nova OP: Gerar ID sequencial e desdobrar etapas de roteiro
       const idsNum = ordens.map((o) => parseInt(o.id.replace(/\D/g, '')) || 0);

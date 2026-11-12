@@ -228,10 +228,21 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 type="number"
                 min="1"
                 value={quantidade}
-                onChange={(e) => setQuantidade(Math.max(1, parseInt(e.target.value) || 1))}
+                onChange={(e) => {
+                  const novaQtd = Math.max(1, parseInt(e.target.value) || 1);
+                  setQuantidade(novaQtd);
+                  if (ordemParaEditar && ordemParaEditar.status === 'concluido' && novaQtd > ordemParaEditar.quantidade) {
+                    setStatus('producao');
+                  }
+                }}
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
                 required
               />
+              {ordemParaEditar && ordemParaEditar.status === 'concluido' && quantidade > ordemParaEditar.quantidade && (
+                <p className="mt-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+                  <span>⚠️ Lote aumentado em +{quantidade - ordemParaEditar.quantidade} un. A OP será reaberta para produção e o progresso recalculado.</span>
+                </p>
+              )}
             </div>
 
             <div>
