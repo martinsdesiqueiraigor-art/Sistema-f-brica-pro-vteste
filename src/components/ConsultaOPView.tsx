@@ -13,6 +13,8 @@ import {
   User,
   ArrowRight,
   TrendingUp,
+  Package,
+  Lock,
 } from 'lucide-react';
 import { OrdemProducao, ApontamentoMES, EtapaExecucaoOP } from '../types';
 
@@ -174,6 +176,66 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
             </div>
           </div>
 
+          {/* Matérias-Primas & Insumos Alocados (BoM) */}
+          {opAtual.reservasMaterial && opAtual.reservasMaterial.length > 0 && (
+            <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs">
+              <div className="flex items-center justify-between mb-4">
+                <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                  <Package className="w-5 h-5 text-amber-500" />
+                  <span>Matérias-Primas & Insumos Alocados (BoM)</span>
+                </h3>
+                <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
+                  <Lock className="w-3.5 h-3.5" />
+                  Status Estoque: {opAtual.statusEstoque || 'Liberado'}
+                </span>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs text-left">
+                  <thead>
+                    <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase text-[10px]">
+                      <th className="py-2.5 px-3">Item / Insumo</th>
+                      <th className="py-2.5 px-3 text-center">Qtd Necessária (Lote)</th>
+                      <th className="py-2.5 px-3 text-center">Qtd Reservada</th>
+                      <th className="py-2.5 px-3 text-right">Status da Reserva</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                    {opAtual.reservasMaterial.map((res, i) => (
+                      <tr key={i} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                        <td className="py-2.5 px-3 font-semibold text-slate-800 dark:text-slate-100">
+                          <div>{res.materialNome}</div>
+                          {res.detalheCalculo && (
+                            <div className="text-[10px] font-normal text-amber-700 dark:text-amber-400 font-mono mt-0.5">
+                              📐 {res.detalheCalculo}
+                            </div>
+                          )}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-700 dark:text-slate-300">
+                          {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </td>
+                        <td className="py-2.5 px-3 text-center font-mono text-emerald-600 dark:text-emerald-400 font-bold">
+                          {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">
+                          {res.atendido ? (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                              <CheckCircle2 className="w-3 h-3" /> 100% Atendido
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
+                              <AlertTriangle className="w-3 h-3" /> Faltam {(Math.round(res.faltante * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
           {/* Etapas de Execução do Roteiro */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs">
             <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2 mb-4">
@@ -334,10 +396,51 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
               <div>
                 <p><strong>QUANTIDADE PROGRAMADA:</strong> {opAtual.quantidade} peças</p>
                 <p className="mt-1"><strong>DATA DE CRIAÇÃO:</strong> {opAtual.dataInicio}</p>
-                <p className="mt-1"><strong>STATUS:</strong> {opAtual.status.toUpperCase()}</p>
+                <p className="mt-1"><strong>STATUS DA OP:</strong> {opAtual.status.toUpperCase()}</p>
+                <p className="mt-1"><strong>STATUS ESTOQUE:</strong> {opAtual.statusEstoque || 'LIBERADO'}</p>
                 <p className="mt-1"><strong>RESPONSÁVEL PCP:</strong> {opAtual.operador}</p>
               </div>
             </div>
+
+            {/* Matéria-Prima & Insumos Alocados */}
+            {opAtual.reservasMaterial && opAtual.reservasMaterial.length > 0 && (
+              <div className="py-4 border-b border-black">
+                <h3 className="text-xs font-bold uppercase mb-2 text-slate-900">
+                  📦 Relação de Matérias-Primas & Insumos Alocados (BoM)
+                </h3>
+                <table className="w-full border-collapse border border-black text-[11px]">
+                  <thead>
+                    <tr className="bg-slate-100">
+                      <th className="border border-black p-1.5 text-left">Insumo / Especificação</th>
+                      <th className="border border-black p-1.5 text-center">Demanda Lote</th>
+                      <th className="border border-black p-1.5 text-center">Reservado</th>
+                      <th className="border border-black p-1.5 text-center">Conferência Almoxarife</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {opAtual.reservasMaterial.map((res, idx) => (
+                      <tr key={idx}>
+                        <td className="border border-black p-1.5 font-medium">
+                          <div>{res.materialNome}</div>
+                          {res.detalheCalculo && (
+                            <div className="text-[10px] text-slate-600">{res.detalheCalculo}</div>
+                          )}
+                        </td>
+                        <td className="border border-black p-1.5 text-center font-bold">
+                          {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </td>
+                        <td className="border border-black p-1.5 text-center">
+                          {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </td>
+                        <td className="border border-black p-1.5 text-center text-slate-400">
+                          {res.atendido ? '[  ] Liberado / Visto: _______' : '[  ] Pendente Suprimento'}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {/* Roteiro e Etapas */}
             <div className="py-5">

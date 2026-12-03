@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Play, CheckCircle2, Edit3, Trash2, Search, Filter, GitBranch, Calendar } from 'lucide-react';
+import { Plus, Play, CheckCircle2, Edit3, Trash2, Search, Filter, GitBranch, Calendar, Package, Lock, ChevronDown, ChevronUp, AlertCircle } from 'lucide-react';
 import { OrdemProducao, StatusOrdem, Produto } from '../types';
 
 interface Props {
@@ -29,6 +29,7 @@ export const ProducaoView: React.FC<Props> = ({
 }) => {
   const [filtroStatus, setFiltroStatus] = useState<string>('todos');
   const [busca, setBusca] = useState('');
+  const [opReservasAberta, setOpReservasAberta] = useState<string | null>(null);
 
   const ordensFiltradas = ordens.filter((o) => {
     if (filtroStatus !== 'todos' && o.status !== filtroStatus) return false;
@@ -147,8 +148,25 @@ export const ProducaoView: React.FC<Props> = ({
                   )}
                 </div>
 
-                <div className="flex items-center gap-2 self-start sm:self-auto">
+                <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
                   {getStatusBadge(ordem.status)}
+                  {ordem.statusEstoque && (
+                    <span
+                      title={
+                        ordem.statusEstoque === 'Liberado'
+                          ? 'Insumos 100% reservados no estoque para fabricação'
+                          : 'Aguardando chegada de matéria-prima no almoxarifado'
+                      }
+                      className={`text-[11px] font-bold px-2 py-0.5 rounded-full inline-flex items-center gap-1 ${
+                        ordem.statusEstoque === 'Liberado'
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                          : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-300'
+                      }`}
+                    >
+                      <Lock className="w-3 h-3" />
+                      {ordem.statusEstoque}
+                    </span>
+                  )}
                   {onConsultarOP && (
                     <button
                       type="button"
@@ -211,6 +229,66 @@ export const ProducaoView: React.FC<Props> = ({
                 </div>
               </div>
 
+              {/* Se houver reservas de matéria-prima, botão para ver detalhes */}
+              {ordem.reservasMaterial && ordem.reservasMaterial.length > 0 && (
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setOpReservasAberta(opReservasAberta === ordem.id ? null : ordem.id)}
+                    className="text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:text-amber-800 flex items-center gap-1.5 cursor-pointer bg-amber-50/60 dark:bg-amber-950/20 px-2.5 py-1 rounded-md border border-amber-200/60 dark:border-amber-900/40 w-fit"
+                  >
+                    <Package className="w-3.5 h-3.5" />
+                    <span>Insumos & Reservas BoM ({ordem.reservasMaterial.length} materiais)</span>
+                    {opReservasAberta === ordem.id ? (
+                      <ChevronUp className="w-3.5 h-3.5" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5" />
+                    )}
+                  </button>
+
+                  {/* Painel Expansível de Reservas */}
+                  {opReservasAberta === ordem.id && (
+                    <div className="mt-2 p-3 bg-slate-50 dark:bg-slate-800/80 rounded-lg border border-slate-200 dark:border-slate-700 text-xs space-y-2 animate-in fade-in duration-150">
+                      <div className="flex items-center justify-between font-bold text-[11px] text-slate-700 dark:text-slate-300 pb-1 border-b border-slate-200 dark:border-slate-700">
+                        <span>Alocação de Matéria-Prima & Insumos</span>
+                        <span className="text-slate-400 font-normal">Baixa automática vinculada ao apontamento</span>
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {ordem.reservasMaterial.map((res, idx) => (
+                          <div
+                            key={idx}
+                            className="p-2 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-2"
+                          >
+                            <div className="min-w-0">
+                              <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">{res.materialNome}</div>
+                              {res.detalheCalculo && (
+                                <div className="text-[10px] text-amber-700 dark:text-amber-400 font-mono">
+                                  📐 {res.detalheCalculo}
+                                </div>
+                              )}
+                              <div className="text-[10px] text-slate-400 font-mono">
+                                Demanda: {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade} | Reservado: {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                              </div>
+                            </div>
+                            <div className="shrink-0">
+                              {res.atendido ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                                  <CheckCircle2 className="w-3 h-3" /> 100% Reservado
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
+                                  <AlertCircle className="w-3 h-3" /> Faltam {(Math.round(res.faltante * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* Barra de Progresso e Ações Rápidas */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                 <div className="flex-1 max-w-md">
@@ -232,7 +310,7 @@ export const ProducaoView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => onAvancarEtapa(ordem.id)}
-                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs"
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
                       >
                         <Play className="w-3.5 h-3.5" />
                         <span>Avançar Etapa (+15%)</span>
@@ -240,7 +318,7 @@ export const ProducaoView: React.FC<Props> = ({
                       <button
                         type="button"
                         onClick={() => onFinalizarOrdem(ordem.id)}
-                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs"
+                        className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
                       >
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>Concluir</span>

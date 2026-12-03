@@ -1,109 +1,370 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, AlertCircle } from 'lucide-react';
-import { BoM, CentroTrabalho, InspecaoQualidade, MaterialEstoque, Produto } from '../../types';
+import { X, CheckCircle2, AlertCircle, Plus, Trash2, Ruler, Package } from 'lucide-react';
+import { BoM, CentroTrabalho, InspecaoQualidade, MaterialEstoque, Produto, ItemBoM } from '../../types';
 
-// Modal BoM
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+
+const isMaterialLinear = (mat?: MaterialEstoque) => {
+  if (!mat) return false;
+  const u = (mat.unidade || '').toLowerCase();
+  return u === 'metros' || u === 'm';
+};
+
+// Modal BoM Estruturada (com Medida em mm -> Metros para Barras/Tubos e Quantidade Exata para Insumos)
 export const ModalNovaBom: React.FC<{
   isOpen: boolean;
   onClose: () => void;
   produtos: Produto[];
+  materiais?: MaterialEstoque[];
   bomParaEditar: BoM | null;
-  onSalvar: (dados: { id?: number; nome: string; componentes: string[] }) => void;
-}> = ({ isOpen, onClose, produtos, bomParaEditar, onSalvar }) => {
+  onSalvar: (dados: { id?: number; nome: string; produtoId?: number; componentes: string[]; itens: ItemBoM[] }) => void;
+}> = ({ isOpen, onClose, produtos, materiais = [], bomParaEditar, onSalvar }) => {
   const [nome, setNome] = useState('');
-  const [componentesStr, setComponentesStr] = useState('');
+  const [produtoId, setProdutoId] = useState<number | undefined>(undefined);
+  const [itens, setItens] = useState<ItemBoM[]>([]);
+  const [erro, setErro] = useState('');
+
+  // Campos para adicionar novo item na BoM
+  const materiaisSelecionaveis = materiais.filter((m) => m.categoria !== 'Produtos Acabados');
+  const [matSelecionadoId, setMatSelecionadoId] = useState<number>(0);
+  const [nomePeca, setNomePeca] = useState('');
+  const [medidaMm, setMedidaMm] = useState<number>(500);
+  const [perdaCorteMm, setPerdaCorteMm] = useState<number>(5);
+  const [qtdPecasPorProduto, setQtdPecasPorProduto] = useState<number>(1);
+  const [qtdInsumo, setQtdInsumo] = useState<number>(1);
 
   useEffect(() => {
     if (bomParaEditar) {
       setNome(bomParaEditar.nome);
-      setComponentesStr(bomParaEditar.componentes.join(', '));
+      setProdutoId(bomParaEditar.produtoId);
+      setItens(bomParaEditar.itens ? [...bomParaEditar.itens] : []);
     } else {
-      setNome(produtos[0]?.nome || '');
-      setComponentesStr('');
+      const p0 = produtos[0];
+      setNome(p0?.nome || '');
+      setProdutoId(p0?.id);
+      setItens([]);
     }
+    const m0 = materiaisSelecionaveis[0];
+    if (m0) setMatSelecionadoId(m0.id);
+    setNomePeca('');
+    setMedidaMm(500);
+    setPerdaCorteMm(5);
+    setQtdPecasPorProduto(1);
+    setQtdInsumo(1);
+    setErro('');
   }, [bomParaEditar, isOpen, produtos]);
 
   if (!isOpen) return null;
 
+  const matAtual =
+    materiaisSelecionaveis.find((m) => m.id === matSelecionadoId) || materiaisSelecionaveis[0];
+  const isLinear = isMaterialLinear(matAtual);
+  const metrosCalculadosUnitario = round3(
+    ((Math.max(1, medidaMm) + Math.max(0, perdaCorteMm)) / 1000) * Math.max(1, qtdPecasPorProduto)
+  );
+
+  const handleAdicionarItem = () => {
+    if (!matAtual) {
+      setErro('Cadastre ao menos uma matéria-prima ou insumo no Estoque primeiro.');
+      return;
+    }
+
+    if (isLinear) {
+      if (medidaMm <= 0) {
+        setErro('Informe a medida de corte da peça em milímetros (mm).');
+        return;
+      }
+      const novoItem: ItemBoM = {
+        materialId: matAtual.id,
+        materialNome: matAtual.nome,
+        tipoConsumo: 'linear_metros',
+        nomePeca: nomePeca.trim() || 'Peça Cortada',
+        medidaMm: Math.max(1, medidaMm),
+        perdaCorteMm: Math.max(0, perdaCorteMm),
+        qtdPecasPorProduto: Math.max(1, qtdPecasPorProduto),
+        quantidadePorUnidade: metrosCalculadosUnitario,
+        unidade: 'metros',
+      };
+      setItens((prev) => [...prev, novoItem]);
+      setNomePeca('');
+      setErro('');
+    } else {
+      if (qtdInsumo <= 0) {
+        setErro('Informe a quantidade do insumo/componente maior que zero.');
+        return;
+      }
+      const novoItem: ItemBoM = {
+        materialId: matAtual.id,
+        materialNome: matAtual.nome,
+        tipoConsumo: 'unitario',
+        quantidadePorUnidade: round3(qtdInsumo),
+        unidade: matAtual.unidade || 'un',
+      };
+      setItens((prev) => [...prev, novoItem]);
+      setErro('');
+    }
+  };
+
+  const handleRemoverItem = (idx: number) => {
+    setItens((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!nome.trim()) {
+      setErro('Informe o nome do produto.');
+      return;
+    }
+    if (itens.length === 0) {
+      setErro('Adicione pelo menos 1 matéria-prima ou insumo à estrutura do produto.');
+      return;
+    }
+
+    const componentesResumo = itens.map((it) =>
+      it.tipoConsumo === 'linear_metros'
+        ? `${it.nomePeca || 'Peça'} (${it.materialNome} - ${it.medidaMm}mm)`
+        : `${it.materialNome}`
+    );
+
+    const prodMatch = produtos.find((p) => p.nome.toLowerCase() === nome.trim().toLowerCase());
+
+    onSalvar({
+      id: bomParaEditar?.id,
+      nome: nome.trim(),
+      produtoId: produtoId || prodMatch?.id,
+      componentes: componentesResumo,
+      itens,
+    });
+    onClose();
+  };
+
   return (
     <div
       id="modalNovaBom"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs overflow-y-auto"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
+      <div className="w-full max-w-2xl bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 my-8 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-          <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>📐</span> {bomParaEditar ? 'Editar Estrutura (BoM)' : 'Nova Estrutura de Produto (BoM)'}
-          </h2>
+          <div>
+            <h2 className="text-lg font-bold flex items-center gap-2">
+              <span>📐</span> {bomParaEditar ? 'Editar Estrutura & Medidas (BoM)' : 'Nova Estrutura de Produto & Medidas (BoM)'}
+            </h2>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Defina as medidas das peças em barras/tubos (calculado em metros) e as quantidades exatas dos insumos
+            </p>
+          </div>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const comps = componentesStr
-              .split(',')
-              .map((c) => c.trim())
-              .filter(Boolean);
-            onSalvar({
-              id: bomParaEditar?.id,
-              nome: nome.trim(),
-              componentes: comps,
-            });
-            onClose();
-          }}
-          className="mt-4 space-y-4"
-        >
+        {erro && (
+          <div className="mt-3 p-2.5 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800 text-red-600 dark:text-red-400 rounded-lg text-xs flex items-center gap-1.5">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{erro}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+          {/* Seleção do Produto */}
           <div>
-            <label htmlFor="fBomNomeSelect" className="block text-sm font-semibold mb-1">
-              Produto / Conjunto *
+            <label htmlFor="fBomNomeSelect" className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400 mb-1">
+              Produto / Conjunto Acabado *
             </label>
-            <div className="flex gap-2">
-              <input
-                id="fBomNomeSelect"
-                type="text"
-                list="produtos-list-bom"
-                value={nome}
-                onChange={(e) => setNome(e.target.value)}
-                placeholder="Selecione ou digite o nome do produto..."
-                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
-                required
-              />
-              <datalist id="produtos-list-bom">
-                {produtos.map((p) => (
-                  <option key={p.id} value={p.nome} />
-                ))}
-              </datalist>
-            </div>
+            <select
+              id="fBomNomeSelect"
+              value={nome}
+              onChange={(e) => {
+                setNome(e.target.value);
+                const p = produtos.find((x) => x.nome === e.target.value);
+                setProdutoId(p?.id);
+              }}
+              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-semibold"
+              required
+            >
+              {produtos.map((p) => (
+                <option key={p.id} value={p.nome}>
+                  {p.nome} ({p.codigo})
+                </option>
+              ))}
+            </select>
           </div>
 
-          <div>
-            <label htmlFor="fBomComponentesTextarea" className="block text-sm font-semibold mb-1">
-              Componentes e Matérias-Primas (separados por vírgula) *
-            </label>
-            <textarea
-              id="fBomComponentesTextarea"
-              rows={4}
-              value={componentesStr}
-              onChange={(e) => setComponentesStr(e.target.value)}
-              placeholder="Ex: Camisa Tubular, Haste Cromada, Pistão, Anel Raspador, Guia de Bronze, Olhal"
-              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
-              required
-            />
+          {/* Bloco Adicionar Material / Insumo */}
+          <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                {isLinear ? <Ruler className="w-4 h-4 text-amber-500" /> : <Package className="w-4 h-4 text-blue-500" />}
+                Adicionar Matéria-Prima ou Insumo do Almoxarifado
+              </span>
+              {matAtual && (
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
+                  Unidade Estoque: <strong>{matAtual.unidade || 'un'}</strong>
+                </span>
+              )}
+            </div>
+
+            <div>
+              <select
+                value={matAtual?.id || ''}
+                onChange={(e) => setMatSelecionadoId(Number(e.target.value))}
+                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold"
+              >
+                {materiaisSelecionaveis.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    [{m.categoria}] {m.nome} — Saldo: {m.quantidade} {m.unidade || 'un'}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {isLinear ? (
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nome da Peça</label>
+                    <input
+                      type="text"
+                      value={nomePeca}
+                      onChange={(e) => setNomePeca(e.target.value)}
+                      placeholder="Ex: Haste, Camisa"
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Medida Peça (mm)</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={medidaMm}
+                      onChange={(e) => setMedidaMm(parseFloat(e.target.value) || 0)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Perda Serra (mm)</label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.5"
+                      value={perdaCorteMm}
+                      onChange={(e) => setPerdaCorteMm(parseFloat(e.target.value) || 0)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Qtd Peças/Unid</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={qtdPecasPorProduto}
+                      onChange={(e) => setQtdPecasPorProduto(parseInt(e.target.value) || 1)}
+                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                  <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 font-semibold">
+                    📐 Cálculo em Metros: ({medidaMm}mm + {perdaCorteMm}mm) × {qtdPecasPorProduto} ÷ 1000 ={' '}
+                    <strong>{metrosCalculadosUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un</strong>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleAdicionarItem}
+                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 self-end cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    Adicionar Barra/Tubo
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+                <div className="flex-1">
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Quantidade Utilizada por 1 Produto ({matAtual?.unidade || 'un'})
+                  </label>
+                  <input
+                    type="number"
+                    min="0.01"
+                    step="0.01"
+                    value={qtdInsumo}
+                    onChange={(e) => setQtdInsumo(parseFloat(e.target.value) || 0)}
+                    className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAdicionarItem}
+                  className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Adicionar Insumo
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Lista de Itens Adicionados */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
+              <span>Itens da Estrutura Técnica ({itens.length})</span>
+              <span className="text-[11px] font-normal text-slate-400">
+                Base para reserva na OP e baixa automática em metros/unidades
+              </span>
+            </div>
+
+            {itens.length === 0 ? (
+              <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
+                Nenhum item adicionado ainda. Selecione os materiais acima e clique em Adicionar.
+              </div>
+            ) : (
+              <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
+                {itens.map((it, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 bg-white dark:bg-slate-900 flex items-center justify-between gap-2 text-xs"
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
+                        {it.tipoConsumo === 'linear_metros' && it.nomePeca ? (
+                          <span className="text-amber-600 dark:text-amber-400 mr-1.5">[{it.nomePeca}]</span>
+                        ) : null}
+                        {it.materialNome}
+                      </div>
+                      <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                        {it.tipoConsumo === 'linear_metros'
+                          ? `${it.qtdPecasPorProduto || 1}x peça de ${it.medidaMm}mm (+${it.perdaCorteMm || 0}mm corte) = ${it.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} metros/un`
+                          : `Consumo: ${it.quantidadePorUnidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${it.unidade || 'un'}/un`}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoverItem(idx)}
+                      className="p-1.5 text-slate-400 hover:text-red-600 rounded cursor-pointer shrink-0"
+                      title="Remover item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 dark:border-slate-800">
-            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg">
+            <button type="button" onClick={onClose} className="px-4 py-2 text-sm text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer">
               Cancelar
             </button>
-            <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-slate-800 dark:bg-amber-600 rounded-lg shadow-md flex items-center gap-1.5">
+            <button type="submit" className="px-5 py-2 text-sm font-semibold text-white bg-slate-800 dark:bg-amber-600 rounded-lg shadow-md flex items-center gap-1.5 cursor-pointer">
               <CheckCircle2 className="w-4 h-4" />
-              Salvar BoM
+              Salvar Estrutura BoM
             </button>
           </div>
         </form>
@@ -412,14 +673,16 @@ export const ModalNovoMaterial: React.FC<{
     minimo: number;
     localizacao: string;
     unidade?: string;
+    comprimentoBarraPadrao?: number;
   }) => void;
 }> = ({ isOpen, onClose, materialParaEditar, onSalvar }) => {
   const [nome, setNome] = useState('');
   const [categoria, setCategoria] = useState<'Matéria-prima' | 'Produtos Acabados' | 'Insumos' | 'Componentes'>('Matéria-prima');
-  const [quantidade, setQuantidade] = useState(10);
-  const [minimo, setMinimo] = useState(5);
+  const [quantidade, setQuantidade] = useState(12);
+  const [minimo, setMinimo] = useState(6);
   const [localizacao, setLocalizacao] = useState('');
-  const [unidade, setUnidade] = useState('un');
+  const [unidade, setUnidade] = useState('metros');
+  const [comprimentoBarraPadrao, setComprimentoBarraPadrao] = useState<number>(6);
 
   useEffect(() => {
     if (materialParaEditar) {
@@ -429,13 +692,15 @@ export const ModalNovoMaterial: React.FC<{
       setMinimo(materialParaEditar.minimo);
       setLocalizacao(materialParaEditar.localizacao);
       setUnidade(materialParaEditar.unidade || 'un');
+      setComprimentoBarraPadrao(materialParaEditar.comprimentoBarraPadrao || 6);
     } else {
       setNome('');
       setCategoria('Matéria-prima');
-      setQuantidade(10);
-      setMinimo(5);
+      setQuantidade(12);
+      setMinimo(6);
       setLocalizacao('Almoxarifado Central');
-      setUnidade('un');
+      setUnidade('metros');
+      setComprimentoBarraPadrao(6);
     }
   }, [materialParaEditar, isOpen]);
 
@@ -466,10 +731,11 @@ export const ModalNovoMaterial: React.FC<{
               id: materialParaEditar?.id,
               nome: nome.trim(),
               categoria,
-              quantidade: Math.max(0, quantidade),
-              minimo: Math.max(0, minimo),
+              quantidade: round3(Math.max(0, quantidade)),
+              minimo: round3(Math.max(0, minimo)),
               localizacao: localizacao.trim(),
               unidade,
+              comprimentoBarraPadrao: unidade === 'metros' ? Math.max(0.5, comprimentoBarraPadrao) : undefined,
             });
             onClose();
           }}
@@ -484,7 +750,7 @@ export const ModalNovoMaterial: React.FC<{
               type="text"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              placeholder="Ex: Tubo Seamless Ø120mm, Barra Cromada..."
+              placeholder="Ex: Barra Aço SAE 1045 Ø50mm, Kit Vedação..."
               className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
               required
             />
@@ -510,7 +776,7 @@ export const ModalNovoMaterial: React.FC<{
 
             <div>
               <label htmlFor="fMaterialUnidadeSelect" className="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-400">
-                Unidade
+                Unidade de Controle
               </label>
               <select
                 id="fMaterialUnidadeSelect"
@@ -518,44 +784,65 @@ export const ModalNovoMaterial: React.FC<{
                 onChange={(e) => setUnidade(e.target.value)}
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
               >
+                <option value="metros">metros (barras / tubos)</option>
                 <option value="un">un (unidades)</option>
                 <option value="peças">peças</option>
-                <option value="barras">barras</option>
                 <option value="jogos">jogos / kits</option>
                 <option value="litros">litros</option>
                 <option value="kg">kg (quilos)</option>
-                <option value="metros">metros</option>
               </select>
             </div>
           </div>
 
+          {unidade === 'metros' && (
+            <div className="p-2.5 rounded-lg bg-amber-50/60 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/50">
+              <label htmlFor="fBarraPadraoInput" className="block text-[11px] font-bold text-amber-900 dark:text-amber-300 mb-1">
+                Comprimento Comercial por Barra (metros - opcional)
+              </label>
+              <input
+                id="fBarraPadraoInput"
+                type="number"
+                min="0.5"
+                step="0.5"
+                value={comprimentoBarraPadrao}
+                onChange={(e) => setComprimentoBarraPadrao(parseFloat(e.target.value) || 6)}
+                className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-amber-300 dark:border-amber-800 rounded-lg text-xs font-mono"
+              />
+              <span className="text-[10px] text-amber-700 dark:text-amber-400 block mt-1">
+                Equivale a {(quantidade / (comprimentoBarraPadrao || 6)).toFixed(1)} barras de {comprimentoBarraPadrao}m em estoque.
+              </span>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="fMaterialQtdInput" className="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-400">
-                Saldo Atual
+                Saldo Atual ({unidade})
               </label>
               <input
                 id="fMaterialQtdInput"
                 type="number"
                 min="0"
+                step="0.01"
                 value={quantidade}
-                onChange={(e) => setQuantidade(parseInt(e.target.value) || 0)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
+                onChange={(e) => setQuantidade(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono"
                 required
               />
             </div>
 
             <div>
               <label htmlFor="fMaterialMinimoInput" className="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-400">
-                Estoque Mínimo (Alerta)
+                Estoque Mínimo ({unidade})
               </label>
               <input
                 id="fMaterialMinimoInput"
                 type="number"
                 min="0"
+                step="0.01"
                 value={minimo}
-                onChange={(e) => setMinimo(parseInt(e.target.value) || 0)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
+                onChange={(e) => setMinimo(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono"
                 required
               />
             </div>
@@ -634,11 +921,12 @@ export const ModalMovimentacao: React.FC<{
         <form
           onSubmit={(e) => {
             e.preventDefault();
-            if (tipo === 'saida' && matObj && matObj.quantidade < quantidade) {
-              setErro(`Saldo insuficiente! Disponível: ${matObj.quantidade} ${matObj.unidade || 'un'}`);
+            const livreReal = matObj ? round3(Math.max(0, matObj.quantidade - (matObj.reservado || 0))) : 0;
+            if (tipo === 'saida' && matObj && livreReal < quantidade) {
+              setErro(`Saldo disponível insuficiente! Físico: ${round3(matObj.quantidade)}, Reservado OPs: ${round3(matObj.reservado || 0)}. Saldo livre para saída: ${livreReal} ${matObj.unidade || 'un'}`);
               return;
             }
-            onMovimentar(materialId || materiais[0]?.id, tipo, Math.max(1, quantidade));
+            onMovimentar(materialId || materiais[0]?.id, tipo, round3(Math.max(0.01, quantidade)));
             onClose();
           }}
           className="mt-4 space-y-4"
@@ -656,11 +944,14 @@ export const ModalMovimentacao: React.FC<{
               }}
               className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
             >
-              {materiais.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.nome} (Saldo: {m.quantidade} {m.unidade || 'un'})
-                </option>
-              ))}
+              {materiais.map((m) => {
+                const livre = round3(Math.max(0, m.quantidade - (m.reservado || 0)));
+                return (
+                  <option key={m.id} value={m.id}>
+                    {m.nome} [Físico: {round3(m.quantidade)} | Livre: {livre} {m.unidade || 'un'}]
+                  </option>
+                );
+              })}
             </select>
           </div>
 
@@ -682,15 +973,16 @@ export const ModalMovimentacao: React.FC<{
 
             <div>
               <label htmlFor="fMovQtdInput" className="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-400">
-                Quantidade *
+                Quantidade ({matObj?.unidade || 'un'}) *
               </label>
               <input
                 id="fMovQtdInput"
                 type="number"
-                min="1"
+                min="0.01"
+                step="0.01"
                 value={quantidade}
-                onChange={(e) => setQuantidade(parseInt(e.target.value) || 1)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-semibold"
+                onChange={(e) => setQuantidade(parseFloat(e.target.value) || 0)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-semibold font-mono"
                 required
               />
             </div>

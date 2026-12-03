@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Play,
   CheckCircle2,
@@ -20,6 +21,7 @@ import {
   ShieldCheck,
   AlertCircle,
   BookOpen,
+  Sparkles,
 } from 'lucide-react';
 import {
   OrdemProducao,
@@ -79,6 +81,26 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const [qtdBoasInput, setQtdBoasInput] = useState<number>(0);
   const [refugoInput, setRefugoInput] = useState<number>(0);
   const [motivoRefugoInput, setMotivoRefugoInput] = useState<string>('');
+
+  // Feedback visual animado para etapa/apontamento recém-concluído
+  const [etapaRecemConcluida, setEtapaRecemConcluida] = useState<{
+    apontamentoId: number;
+    numOp: string;
+    numeroEtapa: number;
+    descricaoEtapa: string;
+    qtdBoas: number;
+    refugo: number;
+    concluiuEtapa: boolean;
+    timestamp: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!etapaRecemConcluida) return;
+    const timer = setTimeout(() => {
+      setEtapaRecemConcluida(null);
+    }, 5000);
+    return () => clearTimeout(timer);
+  }, [etapaRecemConcluida]);
 
   // Estado do formulário de parada de máquina
   const [paradaMaquinaCodigo, setParadaMaquinaCodigo] = useState<string>('');
@@ -298,12 +320,28 @@ export const TerminalOperadorView: React.FC<Props> = ({
       return;
     }
 
+    const opAtual = ordens.find((o) => o.id === apontamentoParaFechar.numOp);
+    const etapaAtual = opAtual?.etapas?.find((et) => et.numeroEtapa === apontamentoParaFechar.numeroEtapa);
+    const novoSaldoEstimado = Math.max(0, (etapaAtual?.saldoResidual ?? 0) - total);
+    const concluiuEtapa = novoSaldoEstimado === 0;
+
     onFecharApontamento(
       apontamentoParaFechar.id,
       qtdBoasInput,
       refugoInput,
       refugoInput > 0 ? motivoRefugoInput : undefined
     );
+
+    setEtapaRecemConcluida({
+      apontamentoId: apontamentoParaFechar.id,
+      numOp: apontamentoParaFechar.numOp,
+      numeroEtapa: apontamentoParaFechar.numeroEtapa,
+      descricaoEtapa: apontamentoParaFechar.descricaoEtapa,
+      qtdBoas: qtdBoasInput,
+      refugo: refugoInput,
+      concluiuEtapa,
+      timestamp: Date.now(),
+    });
     setApontamentoParaFechar(null);
   };
 
@@ -750,61 +788,74 @@ export const TerminalOperadorView: React.FC<Props> = ({
             </div>
 
             {atividadesAtivas.length === 0 ? (
-              <div className="text-center py-10 text-slate-400">
+              <motion.div
+                key="empty-activities"
+                initial={{ opacity: 0, scale: 0.97 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.25 }}
+                className="text-center py-10 text-slate-400"
+              >
                 <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 mb-2" />
                 <p className="text-xs font-medium">Nenhuma atividade ativa no momento para este operador.</p>
                 <p className="text-[11px] text-slate-500 mt-1">Selecione uma OP ao lado e clique em Iniciar Produção.</p>
-              </div>
+              </motion.div>
             ) : (
               <div className="space-y-3">
-                {atividadesAtivas.map((ap) => (
-                  <div
-                    key={ap.id}
-                    className="p-3.5 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 flex flex-col gap-2.5"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-bold text-blue-900 dark:text-blue-300">
-                            {ap.numOp}
-                          </span>
-                          <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-200 dark:bg-blue-900 text-blue-800 dark:text-blue-200 font-semibold">
-                            Etapa {ap.numeroEtapa}
-                          </span>
-                          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                            Máquina: {ap.codigoMaquina}
-                          </span>
+                <AnimatePresence mode="popLayout">
+                  {atividadesAtivas.map((ap) => (
+                    <motion.div
+                      key={ap.id}
+                      layout
+                      initial={{ opacity: 0, y: 12, scale: 0.97 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, x: 36, scale: 0.94, transition: { duration: 0.28, ease: 'easeInOut' } }}
+                      transition={{ type: 'spring', stiffness: 320, damping: 26 }}
+                      className="p-3.5 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-950/20 flex flex-col gap-2.5"
+                    >
+                      <div className="flex items-start justify-between">
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-blue-900 dark:text-blue-300">
+                              {ap.numOp}
+                            </span>
+                            <span className="text-[11px] px-1.5 py-0.5 rounded bg-blue-200 dark:bg-blue-900 text-blue-800 dark:text-blue-200 font-semibold">
+                              Etapa {ap.numeroEtapa}
+                            </span>
+                            <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
+                              Máquina: {ap.codigoMaquina}
+                            </span>
+                          </div>
+                          <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mt-1">
+                            {ap.descricaoEtapa}
+                          </p>
                         </div>
-                        <p className="text-xs text-slate-700 dark:text-slate-300 font-medium mt-1">
-                          {ap.descricaoEtapa}
-                        </p>
+
+                        {/* Cronômetro Dinâmico */}
+                        <div className="text-right">
+                          <div className="text-xs font-mono font-bold text-blue-700 dark:text-blue-400 flex items-center gap-1 justify-end">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{formatarDuracao(ap.dataHoraInicio)}</span>
+                          </div>
+                          <span className="text-[10px] text-slate-400">Tempo decorrido</span>
+                        </div>
                       </div>
 
-                      {/* Cronômetro Dinâmico */}
-                      <div className="text-right">
-                        <div className="text-xs font-mono font-bold text-blue-700 dark:text-blue-400 flex items-center gap-1 justify-end">
-                          <Clock className="w-3.5 h-3.5" />
-                          <span>{formatarDuracao(ap.dataHoraInicio)}</span>
-                        </div>
-                        <span className="text-[10px] text-slate-400">Tempo decorrido</span>
+                      <div className="flex items-center justify-between pt-2 border-t border-blue-100 dark:border-blue-900/40">
+                        <span className="text-[11px] text-slate-500">
+                          Início às {new Date(ap.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => abrirModalFechar(ap)}
+                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                          <span>Fechar / Apontar Peças</span>
+                        </button>
                       </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-blue-100 dark:border-blue-900/40">
-                      <span className="text-[11px] text-slate-500">
-                        Início às {new Date(ap.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => abrirModalFechar(ap)}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Check className="w-3.5 h-3.5" />
-                        <span>Fechar / Apontar Peças</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+                    </motion.div>
+                  ))}
+                </AnimatePresence>
               </div>
             )}
           </div>
@@ -814,6 +865,260 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <span>Ao concluir, aponte as peças boas e refugo para atualizar o saldo residual da OP.</span>
           </div>
         </div>
+      </div>
+
+      {/* Banner Animado de Feedback Visual de Conclusão de Etapa */}
+      <AnimatePresence>
+        {etapaRecemConcluida && (
+          <motion.div
+            key={etapaRecemConcluida.timestamp}
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+            className="rounded-xl border border-emerald-300 dark:border-emerald-700 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50 dark:from-emerald-950/70 dark:via-teal-950/60 dark:to-emerald-950/70 p-4 shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div className="flex items-center gap-3">
+              <motion.div
+                initial={{ scale: 0, rotate: -45 }}
+                animate={{ scale: 1, rotate: 0 }}
+                transition={{ type: 'spring', stiffness: 450, damping: 18, delay: 0.05 }}
+                className="w-10 h-10 rounded-full bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-sm"
+              >
+                <CheckCircle2 className="w-5 h-5" />
+              </motion.div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-sm font-extrabold text-emerald-900 dark:text-emerald-200">
+                    {etapaRecemConcluida.concluiuEtapa
+                      ? `Etapa ${etapaRecemConcluida.numeroEtapa} Concluída — ${etapaRecemConcluida.numOp}`
+                      : `Apontamento Registrado — ${etapaRecemConcluida.numOp} (Etapa ${etapaRecemConcluida.numeroEtapa})`}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-200/80 dark:bg-emerald-900 text-emerald-900 dark:text-emerald-200">
+                    <Sparkles className="w-3 h-3" />
+                    +{etapaRecemConcluida.qtdBoas} boas
+                    {etapaRecemConcluida.refugo > 0 ? ` • ${etapaRecemConcluida.refugo} refugo` : ''}
+                  </span>
+                </div>
+                <p className="text-xs text-emerald-700 dark:text-emerald-300 mt-0.5">
+                  {etapaRecemConcluida.descricaoEtapa}
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setEtapaRecemConcluida(null)}
+              className="text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:text-emerald-900 dark:hover:text-white self-end sm:self-center cursor-pointer px-2 py-1"
+            >
+              Dispensar ✕
+            </button>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Lista de Ordens de Produção & Progresso das Etapas com Transição Animada */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
+          <div>
+            <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-amber-500" />
+              <span>Fila de Ordens de Produção & Etapas</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Acompanhamento visual do avanço das etapas no chão de fábrica (clique em uma etapa liberada para selecioná-la)
+            </p>
+          </div>
+          <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold self-start sm:self-auto">
+            {opsDisponiveis.length} OP(s) em fila
+          </span>
+        </div>
+
+        {(() => {
+          const opsParaExibir = ordens.filter(
+            (o) => o.status !== 'concluido' || o.id === etapaRecemConcluida?.numOp
+          );
+          if (opsParaExibir.length === 0) {
+            return (
+              <p className="text-xs text-slate-400 text-center py-6">
+                Nenhuma ordem de produção pendente no momento.
+              </p>
+            );
+          }
+
+          return (
+            <div className="space-y-3">
+              <AnimatePresence mode="popLayout">
+                {opsParaExibir.map((op) => {
+                  const isOpDestacada = etapaRecemConcluida?.numOp === op.id;
+
+                  return (
+                    <motion.div
+                      key={op.id}
+                      layout
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{
+                        opacity: 1,
+                        y: 0,
+                        scale: isOpDestacada ? [1, 1.01, 1] : 1,
+                      }}
+                      exit={{ opacity: 0, scale: 0.96, transition: { duration: 0.25 } }}
+                      transition={{ duration: 0.3 }}
+                      className={`p-4 rounded-xl border transition-colors ${
+                        isOpDestacada
+                          ? 'border-emerald-400 dark:border-emerald-600 bg-emerald-50/40 dark:bg-emerald-950/20 ring-2 ring-emerald-500/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30'
+                      }`}
+                    >
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-extrabold px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                            {op.id}
+                          </span>
+                          <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                            {op.produto}
+                          </span>
+                          <span className="text-xs text-slate-500 dark:text-slate-400">
+                            • Lote: <strong className="text-slate-700 dark:text-slate-200">{op.quantidade} un</strong>
+                          </span>
+                          {op.status === 'concluido' && (
+                            <motion.span
+                              initial={{ scale: 0.8, opacity: 0 }}
+                              animate={{ scale: 1, opacity: 1 }}
+                              className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white"
+                            >
+                              ✅ OP 100% Concluída
+                            </motion.span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-2.5 min-w-[160px]">
+                          <div className="flex-1 h-2 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
+                            <motion.div
+                              className={`h-full rounded-full ${
+                                op.progresso >= 100
+                                  ? 'bg-emerald-500'
+                                  : isOpDestacada
+                                  ? 'bg-emerald-500'
+                                  : 'bg-amber-500'
+                              }`}
+                              initial={false}
+                              animate={{ width: `${op.progresso}%` }}
+                              transition={{ type: 'spring', stiffness: 120, damping: 18 }}
+                            />
+                          </div>
+                          <span className="text-xs font-mono font-bold text-slate-700 dark:text-slate-200 w-10 text-right">
+                            {op.progresso}%
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Etapas da OP */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                        {(op.etapas || []).map((et) => {
+                          const isEtapaRecemFechada =
+                            isOpDestacada && etapaRecemConcluida?.numeroEtapa === et.numeroEtapa;
+                          const bloqueio = getEtapaBloqueioStatus(op, et);
+                          const isConcluida = et.statusExecucao === 'Concluída';
+                          const isEmExecucao = et.statusExecucao === 'Em Execução';
+                          const clicavel = !isConcluida && !bloqueio.bloqueada && et.saldoResidual > 0;
+
+                          return (
+                            <motion.button
+                              key={et.id}
+                              type="button"
+                              layout
+                              disabled={!clicavel}
+                              onClick={() => {
+                                if (!clicavel) return;
+                                setOpSelecionada(op.id);
+                                setEtapaSelecionada(et.numeroEtapa);
+                              }}
+                              initial={false}
+                              animate={
+                                isEtapaRecemFechada
+                                  ? {
+                                      scale: [1, 1.05, 1],
+                                      boxShadow: [
+                                        '0 0 0 0 rgba(16, 185, 129, 0)',
+                                        '0 0 0 6px rgba(16, 185, 129, 0.38)',
+                                        '0 0 0 0 rgba(16, 185, 129, 0)',
+                                      ],
+                                    }
+                                  : { scale: 1 }
+                              }
+                              transition={{ duration: 0.65, ease: 'easeOut' }}
+                              className={`text-left p-2.5 rounded-lg border text-[11px] transition-colors relative ${
+                                isConcluida
+                                  ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-900 dark:text-emerald-200'
+                                  : isEmExecucao
+                                  ? 'bg-blue-50 dark:bg-blue-950/30 border-blue-300 dark:border-blue-800 text-blue-900 dark:text-blue-200 hover:border-blue-400 cursor-pointer'
+                                  : bloqueio.bloqueada
+                                  ? 'bg-slate-100/80 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800 text-slate-400 cursor-not-allowed'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-amber-400 cursor-pointer'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1 mb-1">
+                                <span className="font-bold flex items-center gap-1">
+                                  {isConcluida ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  ) : isEmExecucao ? (
+                                    <RotateCcw className="w-3 h-3 text-blue-600 dark:text-blue-400 animate-spin shrink-0" />
+                                  ) : bloqueio.bloqueada ? (
+                                    <Lock className="w-3 h-3 text-slate-400 shrink-0" />
+                                  ) : (
+                                    <Play className="w-3 h-3 text-amber-500 shrink-0" />
+                                  )}
+                                  Etapa {et.numeroEtapa}
+                                </span>
+                                <span className="font-mono text-[10px] px-1.5 py-0.2 rounded bg-black/5 dark:bg-white/10">
+                                  {et.codigoMaquinaPadrao}
+                                </span>
+                              </div>
+
+                              <div className="truncate font-medium opacity-90" title={et.descricaoEtapa}>
+                                {et.descricaoEtapa}
+                              </div>
+
+                              <div className="mt-1.5 flex items-center justify-between text-[10px] font-semibold">
+                                <span>
+                                  {isConcluida
+                                    ? 'Concluída'
+                                    : isEmExecucao
+                                    ? 'Em Execução'
+                                    : bloqueio.bloqueada
+                                    ? 'Aguardando anterior'
+                                    : 'Liberada'}
+                                </span>
+                                <span className="font-mono">
+                                  {isConcluida ? '0 un' : `Saldo: ${et.saldoResidual} un`}
+                                </span>
+                              </div>
+
+                              <AnimatePresence>
+                                {isEtapaRecemFechada && (
+                                  <motion.span
+                                    initial={{ opacity: 0, y: 4, scale: 0.85 }}
+                                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                                    exit={{ opacity: 0, scale: 0.85 }}
+                                    className="mt-1.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold"
+                                  >
+                                    <Check className="w-2.5 h-2.5" />
+                                    {etapaRecemConcluida?.concluiuEtapa ? 'Etapa Finalizada!' : `+${etapaRecemConcluida?.qtdBoas} un apontadas`}
+                                  </motion.span>
+                                )}
+                              </AnimatePresence>
+                            </motion.button>
+                          );
+                        })}
+                      </div>
+                    </motion.div>
+                  );
+                })}
+              </AnimatePresence>
+            </div>
+          );
+        })()}
       </div>
 
       {/* Painel 3: Gestão de Paradas de Máquina (Andon / Stoppage Management) */}
@@ -983,28 +1288,43 @@ export const TerminalOperadorView: React.FC<Props> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                {historicoHoje.map((item) => (
-                  <tr key={item.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
-                    <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">{item.numOp}</td>
-                    <td className="py-2.5 px-3">{item.descricaoEtapa} (Etapa {item.numeroEtapa})</td>
-                    <td className="py-2.5 px-3 font-mono">{item.codigoMaquina}</td>
-                    <td className="py-2.5 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
-                      {item.qtdBoas} un
-                    </td>
-                    <td className="py-2.5 px-3 text-right text-red-600 dark:text-red-400 font-semibold">
-                      {item.refugo > 0 ? `${item.refugo} un` : '0'}
-                    </td>
-                    <td className="py-2.5 px-3 text-slate-400">
-                      {new Date(item.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                      {item.dataHoraFim ? ` ➔ ${new Date(item.dataHoraFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
-                    </td>
-                    <td className="py-2.5 px-3">
-                      <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
-                        ✅ Fechado
-                      </span>
-                    </td>
-                  </tr>
-                ))}
+                <AnimatePresence initial={false}>
+                  {historicoHoje.map((item) => {
+                    const recemAdicionado = etapaRecemConcluida?.apontamentoId === item.id;
+                    return (
+                      <motion.tr
+                        key={item.id}
+                        initial={{ opacity: 0, y: -10, backgroundColor: 'rgba(16, 185, 129, 0.22)' }}
+                        animate={{
+                          opacity: 1,
+                          y: 0,
+                          backgroundColor: recemAdicionado ? 'rgba(16, 185, 129, 0.12)' : 'rgba(16, 185, 129, 0)',
+                        }}
+                        transition={{ duration: 0.45 }}
+                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50"
+                      >
+                        <td className="py-2.5 px-3 font-bold text-slate-800 dark:text-slate-200">{item.numOp}</td>
+                        <td className="py-2.5 px-3">{item.descricaoEtapa} (Etapa {item.numeroEtapa})</td>
+                        <td className="py-2.5 px-3 font-mono">{item.codigoMaquina}</td>
+                        <td className="py-2.5 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                          {item.qtdBoas} un
+                        </td>
+                        <td className="py-2.5 px-3 text-right text-red-600 dark:text-red-400 font-semibold">
+                          {item.refugo > 0 ? `${item.refugo} un` : '0'}
+                        </td>
+                        <td className="py-2.5 px-3 text-slate-400">
+                          {new Date(item.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          {item.dataHoraFim ? ` ➔ ${new Date(item.dataHoraFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
+                        </td>
+                        <td className="py-2.5 px-3">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+                            ✅ Fechado
+                          </span>
+                        </td>
+                      </motion.tr>
+                    );
+                  })}
+                </AnimatePresence>
               </tbody>
             </table>
           </div>
@@ -1012,16 +1332,31 @@ export const TerminalOperadorView: React.FC<Props> = ({
       </div>
 
       {/* Modal / Dialog de Fechamento de Apontamento com Validações MES */}
-      {apontamentoParaFechar && (() => {
-        const limite = getLimiteMaximoParaApontamento(apontamentoParaFechar);
-        const totalApontando = qtdBoasInput + refugoInput;
-        const excedeuLimite = totalApontando > limite.maximo;
-        const refugoSemMotivo = refugoInput > 0 && !motivoRefugoInput.trim();
-        const invalidoSemPecas = totalApontando <= 0;
+      <AnimatePresence>
+        {apontamentoParaFechar && (() => {
+          const limite = getLimiteMaximoParaApontamento(apontamentoParaFechar);
+          const totalApontando = qtdBoasInput + refugoInput;
+          const excedeuLimite = totalApontando > limite.maximo;
+          const refugoSemMotivo = refugoInput > 0 && !motivoRefugoInput.trim();
+          const invalidoSemPecas = totalApontando <= 0;
 
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-            <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100 animate-in zoom-in-95 duration-150 max-h-[90vh] overflow-y-auto">
+          return (
+            <motion.div
+              key="modal-fechar-backdrop"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+            >
+              <motion.div
+                key="modal-fechar-box"
+                initial={{ opacity: 0, scale: 0.94, y: 14 }}
+                animate={{ opacity: 1, scale: 1, y: 0 }}
+                exit={{ opacity: 0, scale: 0.92, y: -12 }}
+                transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+                className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-2xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100 max-h-[90vh] overflow-y-auto"
+              >
               <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800 mb-4">
                 <div className="flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 text-emerald-500" />
@@ -1183,10 +1518,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   </button>
                 </div>
               </form>
-            </div>
-          </div>
-        );
-      })()}
+              </motion.div>
+            </motion.div>
+          );
+        })()}
+      </AnimatePresence>
     </div>
   );
 };

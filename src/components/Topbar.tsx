@@ -81,9 +81,9 @@ export const Topbar: React.FC<Props> = ({
         {paradasAtivasCount > 0 ? (
           <button
             type="button"
-            onClick={() => onNavegar('terminal-operador')}
+            onClick={() => onNavegar('painel-andon')}
             className="flex items-center gap-1.5 px-2.5 py-1 bg-red-950/80 border border-red-500/60 rounded-full text-[11px] font-bold text-red-400 animate-pulse cursor-pointer hover:bg-red-900/80"
-            title={`${paradasAtivasCount} máquina(s) parada(s). Clique para ver.`}
+            title={`${paradasAtivasCount} máquina(s) parada(s). Clique para ver no Painel Andon.`}
           >
             <AlertTriangle className="w-3.5 h-3.5 text-red-400" />
             <span>{paradasAtivasCount} Máquina(s) Parada(s)</span>

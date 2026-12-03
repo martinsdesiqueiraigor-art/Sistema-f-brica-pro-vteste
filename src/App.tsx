@@ -15,6 +15,8 @@ import {
   ApontamentoMES,
   ParadaMaquina,
   EtapaExecucaoOP,
+  ReservaMaterialOP,
+  ItemBoM,
 } from './types';
 import {
   PRODUTOS_INICIAIS,
@@ -55,6 +57,7 @@ import { ConfigView } from './components/ConfigView';
 // Novos componentes fundidos do MES (App 2)
 import { TerminalOperadorView } from './components/TerminalOperadorView';
 import { ConsultaOPView } from './components/ConsultaOPView';
+import { PainelAndonView } from './components/PainelAndonView';
 
 // Modais
 import { ModalNovaOrdem } from './components/modals/ModalNovaOrdem';
@@ -82,7 +85,8 @@ interface NotificacaoItem {
   tipo: 'success' | 'warning' | 'error';
 }
 
-const STORAGE_KEY = 'fabrica_pro_dados_v60';
+const STORAGE_KEY = 'fabrica_pro_dados_v61';
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
 export default function App() {
   // Estado de Dados PCP & Engenharia
@@ -589,7 +593,86 @@ export default function App() {
       }
     }
 
-    // Atualizar OP e saldo residual da etapa
+    // =========================================================================
+    // BAIXA AUTOMÁTICA DE ESTOQUE (BACKFLUSH) & CONSUMO DE RESERVA
+    // =========================================================================
+    const bomOp = boms.find(
+      (b) =>
+        (op.produtoId && b.produtoId === op.produtoId) ||
+        b.nome.toLowerCase() === op.produto.toLowerCase()
+    );
+
+    const isPrimeiraEtapa = etapaIndex === 0;
+    const isUltimaEtapa = etapaIndex === etapas.length - 1;
+    const etapaUnica = etapas.length <= 1;
+
+    // Relação de insumos baixados automaticamente (calculada de forma síncrona antes de atualizar estados)
+    const materiaisBaixados: { materialId: number; nome: string; qtd: number; unidade: string }[] = [];
+
+    if (op.reservasMaterial && op.reservasMaterial.length > 0) {
+      materiais.forEach((mat) => {
+        // Baixa por ponto de uso: matérias-primas na 1ª etapa; insumos e componentes na última etapa (ou tudo se etapa única)
+        const deveBaixar =
+          etapaUnica ||
+          (isPrimeiraEtapa && mat.categoria === 'Matéria-prima') ||
+          (isUltimaEtapa && mat.categoria !== 'Matéria-prima');
+
+        if (!deveBaixar) return;
+
+        const res = op.reservasMaterial?.find((r) => r.materialId === mat.id);
+        if (!res) return;
+
+        const itemBom = bomOp?.itens?.find((i) => i.materialId === mat.id);
+        const fator = itemBom?.quantidadePorUnidade || 1;
+        const qtdConsumir = round3((qtdBoas + refugo) * fator);
+
+        if (qtdConsumir > 0) {
+          materiaisBaixados.push({
+            materialId: mat.id,
+            nome: mat.nome,
+            qtd: qtdConsumir,
+            unidade: mat.unidade || 'un',
+          });
+        }
+      });
+    }
+
+    // Atualizar saldo físico, reservas e entrada de Produtos Acabados em uma única operação atômica
+    if (materiaisBaixados.length > 0 || (isUltimaEtapa && qtdBoas > 0)) {
+      setMateriais((prevMats) =>
+        prevMats.map((mat) => {
+          let novaQtd = mat.quantidade;
+          let novoReservado = mat.reservado || 0;
+
+          const baixa = materiaisBaixados.find((b) => b.materialId === mat.id);
+          if (baixa) {
+            novaQtd = round3(Math.max(0, novaQtd - baixa.qtd));
+            novoReservado = round3(Math.max(0, novoReservado - baixa.qtd));
+          }
+
+          if (
+            isUltimaEtapa &&
+            qtdBoas > 0 &&
+            mat.categoria === 'Produtos Acabados' &&
+            (mat.nome.toLowerCase().includes(op.produto.toLowerCase()) ||
+              op.produto.toLowerCase().includes(mat.nome.toLowerCase()))
+          ) {
+            novaQtd = round3(novaQtd + qtdBoas);
+          }
+
+          if (novaQtd !== mat.quantidade || novoReservado !== (mat.reservado || 0)) {
+            return {
+              ...mat,
+              quantidade: novaQtd,
+              reservado: novoReservado,
+            };
+          }
+          return mat;
+        })
+      );
+    }
+
+    // Atualizar OP, saldo residual da etapa e cota de reservas
     setOrdens((prev) =>
       prev.map((o) => {
         if (o.id === ap.numOp) {
@@ -618,12 +701,25 @@ export default function App() {
           const todasConcluidas = totalEtapas > 0 && etapasConcluidas === totalEtapas;
           const novoStatus: StatusOrdem = todasConcluidas ? 'concluido' : o.status;
 
+          // Atualizar quantidade reservada pendente na OP
+          const reservasAtualizadas = o.reservasMaterial?.map((r) => {
+            const bx = materiaisBaixados.find((b) => b.materialId === r.materialId);
+            if (bx) {
+              return {
+                ...r,
+                quantidadeReservada: round3(Math.max(0, r.quantidadeReservada - bx.qtd)),
+              };
+            }
+            return r;
+          });
+
           return {
             ...o,
             etapas: etapasAtualizadas,
             progresso: novoProgresso,
             status: novoStatus,
             etapaAtual: todasConcluidas ? 'Concluída e Liberada' : o.etapaAtual,
+            reservasMaterial: reservasAtualizadas ?? o.reservasMaterial,
           };
         }
         return o;
@@ -655,6 +751,20 @@ export default function App() {
       'Apontamento Finalizado (MES)',
       `OP ${ap.numOp} | Etapa ${ap.numeroEtapa} | Boas: ${qtdBoas} | Refugo: ${refugo}${motivoRefugo ? ` (Motivo: ${motivoRefugo})` : ''} | Operador: ${operadorAtivo.nome}`
     );
+
+    if (materiaisBaixados.length > 0) {
+      const resumoConsumo = materiaisBaixados
+        .map((m) => `${m.qtd.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${m.unidade} de ${m.nome}`)
+        .join(', ');
+      addNotificacao(
+        `📦 Baixa Automática de Estoque (Backflush): ${resumoConsumo} baixados do almoxarifado!`,
+        'success'
+      );
+      registrarAuditoria(
+        'Baixa Automática (Backflush)',
+        `OP ${ap.numOp} | Etapa ${ap.numeroEtapa} | Insumos consumidos: ${resumoConsumo}`
+      );
+    }
   };
 
   // 3. Registrar Parada de Máquina (Andon)
@@ -743,7 +853,7 @@ export default function App() {
   // FUNÇÕES PCP & GESTÃO (APP 1)
   // ============================================
 
-  // Salvar Ordem de Produção (com criação automática de etapas a partir do roteiro)
+  // Salvar Ordem de Produção (com criação automática de etapas a partir do roteiro e reserva de matéria-prima)
   const handleSalvarOrdem = (dados: {
     id?: string;
     produto: string;
@@ -756,11 +866,34 @@ export default function App() {
     operador: string;
     prioridade: any;
     observacoes?: string;
+    reservasMaterial?: ReservaMaterialOP[];
+    statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
   }) => {
     if (dados.id) {
       // Edição de OP existente pelo PCP
       let houveReabertura = false;
       let progressoFinal = 0;
+      const oAnterior = ordens.find((o) => o.id === dados.id);
+
+      // Atualizar saldo reservado no estoque físico considerando a alteração do lote/reservas
+      if (dados.reservasMaterial) {
+        setMateriais((prevMats) =>
+          prevMats.map((mat) => {
+            const resAntiga =
+              oAnterior?.reservasMaterial?.find((r) => r.materialId === mat.id)?.quantidadeReservada || 0;
+            const resNova =
+              dados.reservasMaterial?.find((r) => r.materialId === mat.id)?.quantidadeReservada || 0;
+            const delta = round3(resNova - resAntiga);
+            if (delta !== 0) {
+              return {
+                ...mat,
+                reservado: round3(Math.max(0, (mat.reservado || 0) + delta)),
+              };
+            }
+            return mat;
+          })
+        );
+      }
 
       setOrdens((prev) =>
         prev.map((o) => {
@@ -858,6 +991,8 @@ export default function App() {
               progresso: novoProgresso,
               status: novoStatus,
               etapaAtual: novaEtapaAtual,
+              reservasMaterial: dados.reservasMaterial ?? o.reservasMaterial,
+              statusEstoque: dados.statusEstoque ?? o.statusEstoque,
             };
           }
           return o;
@@ -871,7 +1006,7 @@ export default function App() {
         );
         registrarAuditoria(
           'OP Reaberta por Alteração de Lote (PCP)',
-          `${dados.id} - Lote alterado para ${dados.quantidade} un. Saldo residual reinjetado nas etapas e progresso recalculado.`
+          `${dados.id} - Lote alterado para ${dados.quantidade} un. Saldo residual reinjetado nas etapas e reservas de estoque recalculadas.`
         );
       } else {
         addNotificacao(`✏️ Ordem de Produção ${dados.id} atualizada com sucesso!`, 'success');
@@ -882,6 +1017,22 @@ export default function App() {
       const idsNum = ordens.map((o) => parseInt(o.id.replace(/\D/g, '')) || 0);
       const proximoNum = Math.max(0, ...idsNum) + 1;
       const novoId = `OP-${String(proximoNum).padStart(3, '0')}`;
+
+      // Reservar matérias-primas e insumos no almoxarifado
+      if (dados.reservasMaterial && dados.reservasMaterial.length > 0) {
+        setMateriais((prevMats) =>
+          prevMats.map((mat) => {
+            const res = dados.reservasMaterial?.find((r) => r.materialId === mat.id);
+            if (res && res.quantidadeReservada > 0) {
+              return {
+                ...mat,
+                reservado: round3((mat.reservado || 0) + res.quantidadeReservada),
+              };
+            }
+            return mat;
+          })
+        );
+      }
 
       // Tentar encontrar roteiro correspondente ao produto
       const roteiroCorrespondente = roteiros.find(
@@ -906,7 +1057,7 @@ export default function App() {
           });
         });
       } else {
-        // Roteiro padrão industrial padrão se não houver roteiro específico
+        // Roteiro padrão industrial se não houver roteiro específico
         etapasGeradas = [
           { id: Date.now() + 10, numeroEtapa: 10, descricaoEtapa: 'Corte e Preparação de Matéria-Prima', codigoMaquinaPadrao: 'SR-01', tempoCicloMinutos: 15, saldoResidual: dados.quantidade, statusExecucao: 'Pendente' },
           { id: Date.now() + 20, numeroEtapa: 20, descricaoEtapa: 'Torneamento e Mandrilamento de Precisão', codigoMaquinaPadrao: 'TR-01', tempoCicloMinutos: 25, saldoResidual: dados.quantidade, statusExecucao: 'Pendente' },
@@ -931,16 +1082,20 @@ export default function App() {
         observacoes: dados.observacoes,
         etapaAtual: `Etapa ${etapasGeradas[0]?.numeroEtapa || 10} - ${etapasGeradas[0]?.descricaoEtapa || 'Planejada'}`,
         etapas: etapasGeradas,
+        reservasMaterial: dados.reservasMaterial || [],
+        statusEstoque: dados.statusEstoque || 'Liberado',
       };
 
       setOrdens((prev) => [novaOp, ...prev]);
+
+      const qtdReservados = dados.reservasMaterial?.reduce((acc, r) => acc + r.quantidadeReservada, 0) || 0;
       addNotificacao(
-        `✅ Nova Ordem de Produção ${novoId} criada com ${etapasGeradas.length} etapas no roteiro!`,
-        'success'
+        `✅ Nova OP ${novoId} criada! ${dados.statusEstoque === 'Liberado' ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
+        dados.statusEstoque === 'Liberado' ? 'success' : 'warning'
       );
       registrarAuditoria(
-        'Nova OP Criada',
-        `${novoId} - ${dados.produto} (${dados.quantidade} un) com ${etapasGeradas.length} etapas`
+        'Nova OP Criada & Matéria-Prima Reservada',
+        `${novoId} - ${dados.produto} (${dados.quantidade} un) | Status Estoque: ${dados.statusEstoque || 'Liberado'} | Itens com reserva: ${qtdReservados}`
       );
     }
   };
@@ -995,8 +1150,22 @@ export default function App() {
   const handleExcluirOrdem = (id: string) => {
     if (!confirm(`Deseja realmente excluir a ordem de produção ${id}?`)) return;
     const ordem = ordens.find((o) => o.id === id);
+    if (ordem?.reservasMaterial && ordem.reservasMaterial.length > 0) {
+      setMateriais((prevMats) =>
+        prevMats.map((mat) => {
+          const res = ordem.reservasMaterial?.find((r) => r.materialId === mat.id);
+          if (res && res.quantidadeReservada > 0) {
+            return {
+              ...mat,
+              reservado: round3(Math.max(0, (mat.reservado || 0) - res.quantidadeReservada)),
+            };
+          }
+          return mat;
+        })
+      );
+    }
     setOrdens((prev) => prev.filter((o) => o.id !== id));
-    addNotificacao(`🗑️ Ordem ${id} excluída!`, 'warning');
+    addNotificacao(`🗑️ Ordem ${id} excluída e reservas liberadas!`, 'warning');
     registrarAuditoria('OP Excluída', `${id} - ${ordem?.produto || ''}`);
   };
 
@@ -1218,7 +1387,13 @@ export default function App() {
   };
 
   // BoMs
-  const handleSalvarBom = (dados: { id?: number; nome: string; componentes: string[] }) => {
+  const handleSalvarBom = (dados: {
+    id?: number;
+    nome: string;
+    produtoId?: number;
+    componentes: string[];
+    itens: ItemBoM[];
+  }) => {
     if (dados.id) {
       setBoms((prev) => prev.map((b) => (b.id === dados.id ? { ...b, ...dados } : b)));
       addNotificacao(`✏️ Estrutura BoM de "${dados.nome}" atualizada!`, 'success');
@@ -1226,7 +1401,9 @@ export default function App() {
       const novaBom: BoM = {
         id: Date.now(),
         nome: dados.nome,
+        produtoId: dados.produtoId,
         componentes: dados.componentes,
+        itens: dados.itens,
       };
       setBoms((prev) => [...prev, novaBom]);
       addNotificacao(`✅ BoM criada para "${dados.nome}"!`, 'success');
@@ -1296,6 +1473,7 @@ export default function App() {
     minimo: number;
     localizacao: string;
     unidade?: string;
+    comprimentoBarraPadrao?: number;
   }) => {
     if (dados.id) {
       setMateriais((prev) => prev.map((m) => (m.id === dados.id ? { ...m, ...dados } : m)));
@@ -1305,10 +1483,11 @@ export default function App() {
         id: Date.now(),
         nome: dados.nome,
         categoria: dados.categoria,
-        quantidade: dados.quantidade,
-        minimo: dados.minimo,
+        quantidade: round3(dados.quantidade),
+        minimo: round3(dados.minimo),
         localizacao: dados.localizacao,
         unidade: dados.unidade,
+        comprimentoBarraPadrao: dados.comprimentoBarraPadrao,
       };
       setMateriais((prev) => [...prev, novoMat]);
       addNotificacao(`✅ Material "${dados.nome}" adicionado ao almoxarifado!`, 'success');
@@ -1319,9 +1498,12 @@ export default function App() {
     setMateriais((prev) =>
       prev.map((m) => {
         if (m.id === materialId) {
-          const saldo = tipo === 'entrada' ? m.quantidade + quantidade : Math.max(0, m.quantidade - quantidade);
+          const saldo =
+            tipo === 'entrada'
+              ? round3(m.quantidade + quantidade)
+              : round3(Math.max(0, m.quantidade - quantidade));
           addNotificacao(
-            `📊 ${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${quantidade} ${m.unidade || 'un'} de "${m.nome}" registrada!`,
+            `📊 ${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${quantidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${m.unidade || 'un'} de "${m.nome}" registrada!`,
             'success'
           );
           registrarAuditoria('Movimentação Estoque', `${tipo.toUpperCase()}: ${quantidade} ${m.unidade} de ${m.nome}`);
@@ -1506,7 +1688,21 @@ export default function App() {
               />
             )}
 
-            {/* Visualização 2: Consulta de OP & Ficha de Impressão (MES - Fusão App 2) */}
+            {/* Visualização 2: Painel Andon (Status das Máquinas ao Vivo) */}
+            {paginaAtiva === 'painel-andon' && (
+              <PainelAndonView
+                centros={centros}
+                apontamentos={apontamentos}
+                paradas={paradas}
+                ordens={ordens}
+                onIrParaTerminal={() => setPaginaAtiva('terminal-operador')}
+                onRegistrarParada={handleRegistrarParada}
+                onRetomarParada={handleRetomarParada}
+                onAlternarStatusMaquina={handleAlternarStatusMaquina}
+              />
+            )}
+
+            {/* Visualização 3: Consulta de OP & Ficha de Impressão (MES - Fusão App 2) */}
             {paginaAtiva === 'consulta-op' && (
               <ConsultaOPView ordens={ordens} apontamentos={apontamentos} />
             )}
@@ -1768,6 +1964,8 @@ export default function App() {
         onClose={() => setModalNovaOrdemOpen(false)}
         produtos={produtos}
         ordemParaEditar={ordemParaEditar}
+        boms={boms}
+        materiais={materiais}
         onSalvar={handleSalvarOrdem}
         onAbrirCadastroProduto={() => {
           setProdutoParaEditar(null);
@@ -1827,6 +2025,7 @@ export default function App() {
         isOpen={modalNovaBomOpen}
         onClose={() => setModalNovaBomOpen(false)}
         produtos={produtos}
+        materiais={materiais}
         bomParaEditar={bomParaEditar}
         onSalvar={handleSalvarBom}
       />

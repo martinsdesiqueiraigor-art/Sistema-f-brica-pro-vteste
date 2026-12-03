@@ -1,12 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Info, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { OrdemProducao, Produto, PrioridadeOrdem, StatusOrdem } from '../../types';
+import { OrdemProducao, Produto, PrioridadeOrdem, StatusOrdem, BoM, MaterialEstoque, ReservaMaterialOP } from '../../types';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   produtos: Produto[];
   ordemParaEditar: OrdemProducao | null;
+  boms?: BoM[];
+  materiais?: MaterialEstoque[];
   onSalvar: (dados: {
     id?: string;
     produto: string;
@@ -19,6 +21,8 @@ interface Props {
     operador: string;
     prioridade: PrioridadeOrdem;
     observacoes?: string;
+    reservasMaterial?: ReservaMaterialOP[];
+    statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
   }) => void;
   onAbrirCadastroProduto: () => void;
 }
@@ -34,11 +38,16 @@ const OPERADORES_DISPONIVEIS = [
   'Ana Paula',
 ];
 
+const round3 = (n: number) => Math.round(n * 1000) / 1000;
+const fmtNum = (n: number) => round3(n).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
+
 export const ModalNovaOrdem: React.FC<Props> = ({
   isOpen,
   onClose,
   produtos,
   ordemParaEditar,
+  boms = [],
+  materiais = [],
   onSalvar,
   onAbrirCadastroProduto,
 }) => {
@@ -84,6 +93,61 @@ export const ModalNovaOrdem: React.FC<Props> = ({
 
   // Produto atualmente selecionado no select
   const produtoObj = produtos.find((p) => p.nome === produtoSelecionado) || produtos[0];
+  const prodFinal = produtoSelecionado || produtos[0]?.nome;
+
+  // BoM correspondente ao produto
+  const bomCorrespondente = boms.find(
+    (b) =>
+      (produtoObj?.id && b.produtoId === produtoObj.id) ||
+      b.nome.toLowerCase() === (prodFinal || '').toLowerCase()
+  );
+
+  // Cálculo dinâmico de insumos necessários e disponibilidade de estoque
+  const reservasCalculadas: ReservaMaterialOP[] = (bomCorrespondente?.itens || []).map((item) => {
+    const qtdNecessaria = round3(item.quantidadePorUnidade * quantidade);
+    const mat = materiais.find(
+      (m) => m.id === item.materialId || m.nome.toLowerCase() === item.materialNome.toLowerCase()
+    );
+    const saldoFisico = mat ? mat.quantidade : 0;
+    const reservadoTotal = mat ? (mat.reservado || 0) : 0;
+
+    // Se estiver editando esta OP, desconsiderar a reserva anterior da própria OP
+    const reservaPreviaDestaOp =
+      ordemParaEditar?.reservasMaterial?.find(
+        (r) => r.materialId === item.materialId || r.materialNome.toLowerCase() === item.materialNome.toLowerCase()
+      )?.quantidadeReservada || 0;
+
+    const reservadoPorOutras = Math.max(0, round3(reservadoTotal - reservaPreviaDestaOp));
+    const saldoDisponivelReal = round3(Math.max(0, saldoFisico - reservadoPorOutras));
+
+    const atendido = saldoDisponivelReal >= qtdNecessaria;
+    const quantidadeReservada = round3(Math.min(qtdNecessaria, saldoDisponivelReal));
+    const faltante = atendido ? 0 : round3(qtdNecessaria - saldoDisponivelReal);
+
+    const detalheCalculo =
+      item.tipoConsumo === 'linear_metros' && item.medidaMm
+        ? `${item.nomePeca ? `${item.nomePeca}: ` : ''}${item.qtdPecasPorProduto || 1}x ${item.medidaMm}mm (+${item.perdaCorteMm || 0}mm corte) = ${item.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un`
+        : `${fmtNum(item.quantidadePorUnidade)} ${item.unidade || mat?.unidade || 'un'}/un`;
+
+    return {
+      materialId: item.materialId || mat?.id || 0,
+      materialNome: item.materialNome,
+      quantidadeNecessaria: qtdNecessaria,
+      quantidadeReservada,
+      unidade: item.unidade || mat?.unidade || 'un',
+      atendido,
+      faltante,
+      detalheCalculo,
+    };
+  });
+
+  const temItensBoM = reservasCalculadas.length > 0;
+  const todosAtendidos = temItensBoM && reservasCalculadas.every((r) => r.atendido);
+  const statusEstoquePrevisto: 'Liberado' | 'Pendente de Matéria-Prima' = temItensBoM
+    ? todosAtendidos
+      ? 'Liberado'
+      : 'Pendente de Matéria-Prima'
+    : 'Liberado';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,7 +156,6 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       return;
     }
 
-    const prodFinal = produtoSelecionado || produtos[0]?.nome;
     if (!prodFinal) {
       setErro('Por favor, selecione um produto.');
       return;
@@ -115,6 +178,8 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       operador,
       prioridade,
       observacoes,
+      reservasMaterial: reservasCalculadas,
+      statusEstoque: statusEstoquePrevisto,
     });
 
     onClose();
@@ -130,7 +195,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
     >
       <div
         id="modalNovaOrdemBox"
-        className="relative w-full max-w-lg bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 my-8 text-slate-800 dark:text-slate-100 animate-in fade-in zoom-in-95 duration-150"
+        className="relative w-full max-w-2xl bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 my-8 text-slate-800 dark:text-slate-100 animate-in fade-in zoom-in-95 duration-150"
       >
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -262,6 +327,113 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* CONSULTA E RESERVA DE MATÉRIA-PRIMA & INSUMOS (BoM) */}
+          <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <span className="text-lg">📦</span>
+                <div>
+                  <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">
+                    Disponibilidade & Reserva de Matéria-Prima (BoM)
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {bomCorrespondente
+                      ? `Estrutura BoM ativa (${bomCorrespondente.nome}) com ${reservasCalculadas.length} insumo(s) consumidos por unidade`
+                      : 'Nenhuma estrutura BoM cadastrada para este produto'}
+                  </p>
+                </div>
+              </div>
+
+              {temItensBoM && (
+                <div>
+                  {todosAtendidos ? (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 text-xs font-bold border border-emerald-300 dark:border-emerald-800">
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      100% Insumos Disponíveis
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-amber-100 text-amber-900 dark:bg-amber-950/80 dark:text-amber-300 text-xs font-bold border border-amber-300 dark:border-amber-800">
+                      <AlertCircle className="w-3.5 h-3.5" />
+                      Pendente de Matéria-Prima
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {temItensBoM ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-[11px] border-collapse">
+                  <thead>
+                    <tr className="text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
+                      <th className="pb-1.5 pr-2">INSUMO / MATÉRIA-PRIMA</th>
+                      <th className="pb-1.5 px-2 text-center">CONSUMO/UN</th>
+                      <th className="pb-1.5 px-2 text-center">DEMANDA LOTE</th>
+                      <th className="pb-1.5 px-2 text-center">DISPONÍVEL REAL</th>
+                      <th className="pb-1.5 pl-2 text-right">STATUS RESERVA</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+                    {reservasCalculadas.map((res, idx) => {
+                      const itemBoM = bomCorrespondente?.itens?.find(
+                        (i) => i.materialId === res.materialId && i.materialNome === res.materialNome
+                      ) || bomCorrespondente?.itens?.[idx];
+                      const mat = materiais.find((m) => m.id === res.materialId);
+                      const fisico = mat ? mat.quantidade : 0;
+                      const resDestaOp = ordemParaEditar?.reservasMaterial?.find(r => r.materialId === res.materialId)?.quantidadeReservada || 0;
+                      const livreReal = round3(Math.max(0, fisico - Math.max(0, (mat?.reservado || 0) - resDestaOp)));
+
+                      return (
+                        <tr key={`${res.materialId}-${idx}`} className="hover:bg-slate-100/50 dark:hover:bg-slate-700/30">
+                          <td className="py-2 pr-2 font-medium text-slate-800 dark:text-slate-200">
+                            {res.materialNome}
+                            {res.detalheCalculo && (
+                              <span className="text-[10px] text-amber-700 dark:text-amber-400 block font-mono">
+                                📐 {res.detalheCalculo}
+                              </span>
+                            )}
+                            <span className="text-[10px] text-slate-400 block font-normal">
+                              Físico: {fmtNum(fisico)} {res.unidade} | Reservado OPs: {fmtNum(mat?.reservado || 0)}
+                            </span>
+                          </td>
+                          <td className="py-2 px-2 text-center font-mono text-slate-600 dark:text-slate-300">
+                            {fmtNum(itemBoM?.quantidadePorUnidade || 1)} {res.unidade}
+                          </td>
+                          <td className="py-2 px-2 text-center font-mono font-bold text-amber-700 dark:text-amber-400">
+                            {fmtNum(res.quantidadeNecessaria)} {res.unidade}
+                          </td>
+                          <td className="py-2 px-2 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
+                            {fmtNum(livreReal)} {res.unidade}
+                          </td>
+                          <td className="py-2 pl-2 text-right">
+                            {res.atendido ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded">
+                                <CheckCircle2 className="w-3 h-3" />
+                                Reservará: {fmtNum(res.quantidadeReservada)} {res.unidade}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded">
+                                <AlertCircle className="w-3 h-3" />
+                                Faltam {fmtNum(res.faltante)} {res.unidade}
+                              </span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                  <span>ℹ️ Ao confirmar a OP, o sistema reservará automaticamente estes insumos no almoxarifado para evitar conflito com outras ordens. A baixa definitiva ocorre no apontamento (Backflush).</span>
+                </p>
+              </div>
+            ) : (
+              <div className="py-2 text-[11px] text-slate-500 dark:text-slate-400 italic">
+                Nenhum insumo BoM cadastrado para este produto. O controle de estoque físico funcionará sem pré-reserva automática.
+              </div>
+            )}
           </div>
 
           {/* DATAS: INÍCIO E PREVISÃO DE ENTREGA */}

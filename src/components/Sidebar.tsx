@@ -17,6 +17,7 @@ import {
   Play,
   Search,
   AlertTriangle,
+  Monitor,
 } from 'lucide-react';
 import { UsuarioApp } from '../types';
 
@@ -68,6 +69,13 @@ export const Sidebar: React.FC<Props> = ({
           icone: Play,
           count: contadores.atividadesAtivas !== undefined ? contadores.atividadesAtivas : null,
           badgeColor: 'bg-emerald-500 text-white',
+        },
+        {
+          id: 'painel-andon',
+          rotulo: 'Painel Andon (Máquinas)',
+          icone: Monitor,
+          count: contadores.centros,
+          alertCount: contadores.paradasAtivas,
         },
         {
           id: 'consulta-op',

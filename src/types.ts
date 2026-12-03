@@ -88,6 +88,17 @@ export interface ParadaMaquina {
   observacoes?: string;
 }
 
+export interface ReservaMaterialOP {
+  materialId: number;
+  materialNome: string;
+  quantidadeNecessaria: number;
+  quantidadeReservada: number;
+  unidade?: string;
+  atendido: boolean;
+  faltante: number;
+  detalheCalculo?: string;
+}
+
 export interface OrdemProducao {
   id: string; // Ex: CH-001 ou OP-001
   produto: string;
@@ -104,6 +115,8 @@ export interface OrdemProducao {
   observacoes?: string;
   etapaAtual?: string;
   etapas?: EtapaExecucaoOP[];
+  reservasMaterial?: ReservaMaterialOP[];
+  statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
 }
 
 export interface OrdemServico {
@@ -118,11 +131,24 @@ export interface OrdemServico {
   observacoes?: string;
 }
 
+export interface ItemBoM {
+  materialId?: number;
+  materialNome: string;
+  tipoConsumo?: 'linear_metros' | 'unitario';
+  nomePeca?: string; // Ex: "Haste", "Camisa", "Êmbolo"
+  medidaMm?: number; // Comprimento de corte da peça em mm (para barras/tubos)
+  perdaCorteMm?: number; // Perda de corte / sobremetal em mm
+  qtdPecasPorProduto?: number; // Quantas peças dessa medida por unidade do produto
+  quantidadePorUnidade: number; // Em metros (se linear) ou unidade do material (litros, jogos, un, kg)
+  unidade?: string;
+}
+
 export interface BoM {
   id: number;
   nome: string;
   produtoId?: number;
   componentes: string[];
+  itens?: ItemBoM[];
 }
 
 export interface CentroTrabalho {
@@ -158,6 +184,8 @@ export interface MaterialEstoque {
   minimo: number;
   localizacao: string;
   unidade?: string;
+  reservado?: number; // Saldo comprometido/reservado para Ordens de Produção
+  comprimentoBarraPadrao?: number; // Ex: 6 metros por barra comercial (informativo)
 }
 
 export interface LogAuditoria {

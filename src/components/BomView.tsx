@@ -54,21 +54,53 @@ export const BomView: React.FC<Props> = ({
                   <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{bom.nome}</h3>
                 </div>
                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  {bom.componentes.length} itens
+                  {bom.itens && bom.itens.length > 0 ? bom.itens.length : bom.componentes.length} itens
                 </span>
               </div>
 
-              {/* Árvore de Componentes */}
-              <div className="py-2 px-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg font-mono text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
+              {/* Árvore de Componentes e Medidas */}
+              <div className="py-2.5 px-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg font-mono text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
                 <div className="font-bold text-amber-700 dark:text-amber-400">
                   📦 {bom.nome} (1 unidade montada)
                 </div>
-                {bom.componentes.map((c, i) => (
-                  <div key={i} className="pl-4 text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
-                    <span className="text-slate-400">├──</span>
-                    <span>🔩 {c}</span>
-                  </div>
-                ))}
+                {bom.itens && bom.itens.length > 0 ? (
+                  bom.itens.map((item, i) => (
+                    <div
+                      key={i}
+                      className="pl-4 text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-slate-200/50 dark:border-slate-700/40 pb-1 last:border-none last:pb-0"
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-slate-400">├──</span>
+                        <span>{item.tipoConsumo === 'linear_metros' ? '📏' : '🔩'}</span>
+                        {item.tipoConsumo === 'linear_metros' && item.nomePeca && (
+                          <span className="font-bold text-amber-700 dark:text-amber-400">[{item.nomePeca}]</span>
+                        )}
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">{item.materialNome}</span>
+                      </div>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 pl-6 sm:pl-0">
+                        {item.tipoConsumo === 'linear_metros' && item.medidaMm ? (
+                          <>
+                            {item.qtdPecasPorProduto || 1}x {item.medidaMm}mm (+{item.perdaCorteMm || 0}mm) →{' '}
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              {item.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un
+                            </strong>
+                          </>
+                        ) : (
+                          <strong className="text-slate-800 dark:text-slate-200">
+                            {item.quantidadePorUnidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {item.unidade || 'un'}/un
+                          </strong>
+                        )}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  bom.componentes.map((c, i) => (
+                    <div key={i} className="pl-4 text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
+                      <span className="text-slate-400">├──</span>
+                      <span>🔩 {c}</span>
+                    </div>
+                  ))
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
