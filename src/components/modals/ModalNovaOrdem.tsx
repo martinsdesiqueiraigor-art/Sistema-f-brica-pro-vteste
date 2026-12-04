@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Plus, Info, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { OrdemProducao, Produto, PrioridadeOrdem, StatusOrdem, BoM, MaterialEstoque, ReservaMaterialOP } from '../../types';
+import { calcularDisponibilidadeMaterial, calcularReservasOp, fmtNum, round3 } from '../../domain';
 
 interface Props {
   isOpen: boolean;
@@ -37,9 +38,6 @@ const OPERADORES_DISPONIVEIS = [
   'Beatriz Ramos',
   'Ana Paula',
 ];
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-const fmtNum = (n: number) => round3(n).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
 export const ModalNovaOrdem: React.FC<Props> = ({
   isOpen,
@@ -102,52 +100,16 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       b.nome.toLowerCase() === (prodFinal || '').toLowerCase()
   );
 
-  // Cálculo dinâmico de insumos necessários e disponibilidade de estoque
-  const reservasCalculadas: ReservaMaterialOP[] = (bomCorrespondente?.itens || []).map((item) => {
-    const qtdNecessaria = round3(item.quantidadePorUnidade * quantidade);
-    const mat = materiais.find(
-      (m) => m.id === item.materialId || m.nome.toLowerCase() === item.materialNome.toLowerCase()
-    );
-    const saldoFisico = mat ? mat.quantidade : 0;
-    const reservadoTotal = mat ? (mat.reservado || 0) : 0;
-
-    // Se estiver editando esta OP, desconsiderar a reserva anterior da própria OP
-    const reservaPreviaDestaOp =
-      ordemParaEditar?.reservasMaterial?.find(
-        (r) => r.materialId === item.materialId || r.materialNome.toLowerCase() === item.materialNome.toLowerCase()
-      )?.quantidadeReservada || 0;
-
-    const reservadoPorOutras = Math.max(0, round3(reservadoTotal - reservaPreviaDestaOp));
-    const saldoDisponivelReal = round3(Math.max(0, saldoFisico - reservadoPorOutras));
-
-    const atendido = saldoDisponivelReal >= qtdNecessaria;
-    const quantidadeReservada = round3(Math.min(qtdNecessaria, saldoDisponivelReal));
-    const faltante = atendido ? 0 : round3(qtdNecessaria - saldoDisponivelReal);
-
-    const detalheCalculo =
-      item.tipoConsumo === 'linear_metros' && item.medidaMm
-        ? `${item.nomePeca ? `${item.nomePeca}: ` : ''}${item.qtdPecasPorProduto || 1}x ${item.medidaMm}mm (+${item.perdaCorteMm || 0}mm corte) = ${item.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un`
-        : `${fmtNum(item.quantidadePorUnidade)} ${item.unidade || mat?.unidade || 'un'}/un`;
-
-    return {
-      materialId: item.materialId || mat?.id || 0,
-      materialNome: item.materialNome,
-      quantidadeNecessaria: qtdNecessaria,
-      quantidadeReservada,
-      unidade: item.unidade || mat?.unidade || 'un',
-      atendido,
-      faltante,
-      detalheCalculo,
-    };
-  });
-
+  // Cálculo dinâmico de insumos necessários e disponibilidade de estoque via camada de domínio
+  const { reservas: reservasCalculadas, statusEstoque: statusEstoquePrevisto } =
+    calcularReservasOp({
+      bom: bomCorrespondente,
+      materiais,
+      quantidade,
+      reservasAnterioresOp: ordemParaEditar?.reservasMaterial,
+    });
   const temItensBoM = reservasCalculadas.length > 0;
   const todosAtendidos = temItensBoM && reservasCalculadas.every((r) => r.atendido);
-  const statusEstoquePrevisto: 'Liberado' | 'Pendente de Matéria-Prima' = temItensBoM
-    ? todosAtendidos
-      ? 'Liberado'
-      : 'Pendente de Matéria-Prima'
-    : 'Liberado';
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -381,9 +343,8 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                         (i) => i.materialId === res.materialId && i.materialNome === res.materialNome
                       ) || bomCorrespondente?.itens?.[idx];
                       const mat = materiais.find((m) => m.id === res.materialId);
-                      const fisico = mat ? mat.quantidade : 0;
                       const resDestaOp = ordemParaEditar?.reservasMaterial?.find(r => r.materialId === res.materialId)?.quantidadeReservada || 0;
-                      const livreReal = round3(Math.max(0, fisico - Math.max(0, (mat?.reservado || 0) - resDestaOp)));
+                      const { saldoFisico: fisico, saldoDisponivelReal: livreReal } = calcularDisponibilidadeMaterial(mat, resDestaOp);
 
                       return (
                         <tr key={`${res.materialId}-${idx}`} className="hover:bg-slate-100/50 dark:hover:bg-slate-700/30">

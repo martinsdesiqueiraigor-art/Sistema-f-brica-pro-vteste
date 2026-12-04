@@ -21,6 +21,7 @@ import {
   OrdemProducao,
   ParadaMaquina,
 } from '../types';
+import { avaliarStatusAndonCentros, formatarDuracaoHMS } from '../domain';
 
 type FiltroStatusAndon = 'todas' | 'produzindo' | 'disponivel' | 'manutencao' | 'parada';
 
@@ -70,65 +71,15 @@ export const PainelAndonView: React.FC<Props> = ({
     return () => clearInterval(timer);
   }, []);
 
-  const hojeStr = new Date(agoraMs).toISOString().split('T')[0];
+  const formatarDuracao = (inicioIso: string) => formatarDuracaoHMS(inicioIso, agoraMs);
 
-  const formatarDuracao = (inicioIso: string) => {
-    const inicio = new Date(inicioIso).getTime();
-    const diffSeg = Math.max(0, Math.floor((agoraMs - inicio) / 1000));
-    const h = Math.floor(diffSeg / 3600);
-    const m = Math.floor((diffSeg % 3600) / 60);
-    const s = diffSeg % 60;
-    return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  };
-
-  // Enriquecer cada máquina com seu estado real no chão de fábrica
-  const maquinasEnriquecidas = centros.map((centro) => {
-    const paradaAtiva = paradas.find(
-      (p) => p.codigoMaquina === centro.codigo && p.status === 'Ativa'
-    );
-    const apontamentoAtivo = apontamentos.find(
-      (a) => a.codigoMaquina === centro.codigo && a.status === 'Ativo'
-    );
-    const isParada =
-      Boolean(paradaAtiva) ||
-      centro.status === 'parado' ||
-      centro.statusOperacional === 'Parada';
-    const isManutencao =
-      !isParada &&
-      (centro.status === 'manutencao' || centro.statusOperacional === 'Manutenção');
-    const isProduzindo = !isParada && !isManutencao && Boolean(apontamentoAtivo);
-
-    const estado: Exclude<FiltroStatusAndon, 'todas'> = isParada
-      ? 'parada'
-      : isManutencao
-      ? 'manutencao'
-      : isProduzindo
-      ? 'produzindo'
-      : 'disponivel';
-
-    const opAtiva = apontamentoAtivo
-      ? ordens.find((o) => o.id === apontamentoAtivo.numOp)
-      : undefined;
-
-    // Produção realizada hoje nesta máquina
-    const apontamentosHoje = apontamentos.filter(
-      (a) =>
-        a.codigoMaquina === centro.codigo &&
-        a.status === 'Concluido' &&
-        a.dataHoraInicio.startsWith(hojeStr)
-    );
-    const boasHoje = apontamentosHoje.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-    const refugoHoje = apontamentosHoje.reduce((acc, a) => acc + (a.refugo || 0), 0);
-
-    return {
-      centro,
-      estado,
-      paradaAtiva,
-      apontamentoAtivo,
-      opAtiva,
-      boasHoje,
-      refugoHoje,
-    };
+  // Enriquecer cada máquina com seu estado real no chão de fábrica via camada de domínio
+  const maquinasEnriquecidas = avaliarStatusAndonCentros({
+    centros,
+    apontamentos,
+    paradas,
+    ordens,
+    agoraMs,
   });
 
   // Contadores gerais

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Plus, ArrowDownUp, Search, Edit3, Trash2, AlertTriangle, CheckCircle2, Lock, Package, Layers, ShieldAlert } from 'lucide-react';
 import { MaterialEstoque } from '../types';
+import { fmtNum, round3 } from '../domain';
 
 interface Props {
   materiais: MaterialEstoque[];
@@ -9,9 +10,6 @@ interface Props {
   onEditarMaterial: (material: MaterialEstoque) => void;
   onExcluirMaterial: (id: number) => void;
 }
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-const fmtNum = (n: number) => round3(n).toLocaleString('pt-BR', { maximumFractionDigits: 3 });
 
 export const EstoqueView: React.FC<Props> = ({
   materiais,

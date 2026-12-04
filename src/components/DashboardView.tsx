@@ -24,6 +24,7 @@ import {
   ApontamentoMES,
   ParadaMaquina,
 } from '../types';
+import { calcularOeeGlobal, calcularRitmoProducaoDiaria } from '../domain';
 
 interface Props {
   ordens: OrdemProducao[];
@@ -56,33 +57,18 @@ export const DashboardView: React.FC<Props> = ({
   const pendentes = ordens.filter((o) => o.status === 'pendente').length;
   const total = ordens.length;
 
-  const paradasAtivas = paradas.filter((p) => p.status === 'Ativa');
-  const centrosParados = centros.filter(
-    (c) => c.status === 'parado' || paradasAtivas.some((p) => p.codigoMaquina === c.codigo)
-  ).length;
-  const centrosAtivos = centros.length - centrosParados;
+  const {
+    paradasAtivas,
+    centrosParados,
+    centrosAtivos,
+    totalPecasBoas,
+    taxaQualidade,
+    taxaDisponibilidade,
+    taxaPerformance,
+    oeeGeral,
+  } = calcularOeeGlobal({ centros, paradas, apontamentos });
 
   const materiaisBaixos = materiais.filter((m) => m.quantidade <= m.minimo);
-
-  // Cálculo do OEE real com base em dados de chão de fábrica
-  const apontamentosConcluidos = apontamentos.filter((a) => a.status === 'Concluido' && a.qtdBoas !== null);
-  const totalPecasBoas = apontamentosConcluidos.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-  const totalRefugo = apontamentosConcluidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
-
-  // Qualidade = Boas / Total
-  const taxaQualidade =
-    totalPecasBoas + totalRefugo > 0
-      ? Math.round((totalPecasBoas / (totalPecasBoas + totalRefugo)) * 100)
-      : 98;
-
-  // Disponibilidade = 100 - proporção de máquinas paradas
-  const taxaDisponibilidade = centros.length > 0 ? Math.round(((centros.length - centrosParados) / centros.length) * 100) : 95;
-
-  // Performance média dos centros
-  const taxaPerformance = centros.length > 0 ? Math.round(centros.reduce((acc, c) => acc + (c.eficiencia || 90), 0) / centros.length) : 92;
-
-  // OEE = Disp * Perf * Qual
-  const oeeGeral = Math.round((taxaDisponibilidade * taxaPerformance * taxaQualidade) / 10000);
 
   // Status breakdown percentages
   const statusStats = [
@@ -93,7 +79,9 @@ export const DashboardView: React.FC<Props> = ({
     { label: 'Pendentes', count: pendentes, color: 'bg-red-500', text: 'text-red-600 dark:text-red-400' },
   ];
 
-  const diasSemana = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Hoje'];
+  const ritmoDiario = calcularRitmoProducaoDiaria({ apontamentos, dias: 7 });
+  const maxRitmoDiario = Math.max(1, ...ritmoDiario.map((d) => d.pecasBoas));
+  const totalPecasSemana = ritmoDiario.reduce((acc, d) => acc + d.pecasBoas, 0);
 
   return (
     <div className="space-y-6">
@@ -295,43 +283,47 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Produção Diária */}
+        {/* Produção Diária (Dados Reais dos Apontamentos MES) */}
         <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                📈 Ritmo de Conclusão Diária
+                📈 Ritmo de Produção Diária (7 dias)
               </h3>
-              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5">
-                <ArrowUpRight className="w-3.5 h-3.5" /> +18% esta semana
+              <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums flex items-center gap-0.5">
+                <ArrowUpRight className="w-3.5 h-3.5" /> {totalPecasSemana} pçs boas
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Média de cilindros montados e testados por turno de trabalho
+              Peças boas apontadas e concluídas nos terminais nos últimos 7 dias
             </p>
           </div>
 
           <div className="pt-6 pb-2">
             <div className="flex items-end justify-between gap-2 h-36">
-              {[8, 12, 10, 15, 14, 6, concluidas || 9].map((val, idx) => {
-                const maxVal = 20;
-                const heightPerc = Math.min(100, Math.round((val / maxVal) * 100));
-                const isToday = idx === diasSemana.length - 1;
+              {ritmoDiario.map((dia) => {
+                const heightPerc = dia.pecasBoas > 0 ? Math.max(10, Math.round((dia.pecasBoas / maxRitmoDiario) * 100)) : 4;
                 return (
-                  <div key={idx} className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group">
-                    <span className="text-[10px] font-mono text-slate-400 group-hover:text-amber-500 transition-colors">
-                      {val}
+                  <div
+                    key={dia.dataIso}
+                    title={`${dia.dataIso}: ${dia.pecasBoas} peças boas (${dia.apontamentosConcluidos} apontamentos)`}
+                    className="flex-1 flex flex-col items-center gap-1.5 h-full justify-end group"
+                  >
+                    <span className="text-[10px] font-mono tabular-nums text-slate-400 group-hover:text-amber-500 transition-colors">
+                      {dia.pecasBoas}
                     </span>
                     <div
                       className={`w-full max-w-[28px] rounded-t-md transition-all duration-300 ${
-                        isToday
+                        dia.isToday
                           ? 'bg-amber-600 dark:bg-amber-500 shadow-md'
-                          : 'bg-slate-700 hover:bg-slate-800 dark:bg-slate-700 dark:hover:bg-slate-600'
+                          : dia.pecasBoas > 0
+                          ? 'bg-slate-700 hover:bg-slate-800 dark:bg-slate-600 dark:hover:bg-slate-500'
+                          : 'bg-slate-200 dark:bg-slate-800'
                       }`}
                       style={{ height: `${heightPerc}%` }}
                     />
-                    <span className={`text-[10px] ${isToday ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
-                      {diasSemana[idx]}
+                    <span className={`text-[10px] ${dia.isToday ? 'font-bold text-amber-600 dark:text-amber-400' : 'text-slate-400'}`}>
+                      {dia.label}
                     </span>
                   </div>
                 );

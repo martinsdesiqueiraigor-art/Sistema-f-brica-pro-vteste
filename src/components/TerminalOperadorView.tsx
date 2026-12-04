@@ -31,6 +31,11 @@ import {
   OperadorMES,
   EtapaExecucaoOP,
 } from '../types';
+import {
+  formatarDuracaoHMS,
+  getEtapaBloqueioStatus as calcularBloqueioEtapa,
+  getLimiteMaximoApontamento as calcularLimiteApontamento,
+} from '../domain';
 
 const MOTIVOS_REFUGO_PADRAO = [
   'Dimensão fora da tolerância',
@@ -49,10 +54,11 @@ interface Props {
   paradas: ParadaMaquina[];
   operadorAtivo: OperadorMES;
   onMudarOperador: (op: OperadorMES) => void;
-  onIniciarProducao: (numOp: string, numeroEtapa: number, codigoMaquina: string) => void;
-  onFecharApontamento: (id: number, qtdBoas: number, refugo: number, motivoRefugo?: string) => void;
-  onRegistrarParada: (codigoMaquina: string, motivo: ParadaMaquina['motivo'], observacoes?: string) => void;
-  onRetomarParada: (id: number) => void;
+  onIniciarProducao: (numOp: string, numeroEtapa: number, codigoMaquina: string) => Promise<boolean> | void;
+  onFecharApontamento: (id: number, qtdBoas: number, refugo: number, motivoRefugo?: string) => Promise<boolean> | void;
+  onRegistrarParada: (codigoMaquina: string, motivo: ParadaMaquina['motivo'], observacoes?: string) => Promise<boolean> | void;
+  onRetomarParada: (id: number) => Promise<boolean> | void;
+  isSubmitting?: boolean;
 }
 
 export const TerminalOperadorView: React.FC<Props> = ({
@@ -67,6 +73,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
   onFecharApontamento,
   onRegistrarParada,
   onRetomarParada,
+  isSubmitting = false,
 }) => {
   // Estado do formulário de início
   const [opSelecionada, setOpSelecionada] = useState<string>('');
@@ -106,6 +113,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const [paradaMaquinaCodigo, setParadaMaquinaCodigo] = useState<string>('');
   const [paradaMotivo, setParadaMotivo] = useState<ParadaMaquina['motivo']>('Setup / Troca de Dispositivo');
   const [paradaObs, setParadaObs] = useState<string>('');
+
+  // Erros de formulário inline (sem window.alert)
+  const [erroInicio, setErroInicio] = useState<string | null>(null);
+  const [erroFechamento, setErroFechamento] = useState<string | null>(null);
+  const [erroParada, setErroParada] = useState<string | null>(null);
 
   // Timer para atualizar o tempo decorrido ao vivo
   const [, setTick] = useState(0);
@@ -154,113 +166,19 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const totalRefugoHoje = historicoHoje.reduce((acc, a) => acc + (a.refugo || 0), 0);
 
   // Formatação de duração em HH:MM:SS
-  const formatarDuracao = (inicioIso: string) => {
-    const inicio = new Date(inicioIso).getTime();
-    const agora = Date.now();
-    const diffSeg = Math.max(0, Math.floor((agora - inicio) / 1000));
-    const horas = Math.floor(diffSeg / 3600);
-    const minutos = Math.floor((diffSeg % 3600) / 60);
-    const segundos = diffSeg % 60;
-    return `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
-  };
+  const formatarDuracao = (inicioIso: string) => formatarDuracaoHMS(inicioIso);
 
-  // Helper para verificar se a etapa está bloqueada por etapas anteriores no roteiro
-  // REGRA: Qualquer etapa pode iniciar a produção se a etapa anterior já foi iniciada!
-  // Não precisa aguardar a conclusão total da anterior (Fluxo Contínuo / Sobreposição de Etapas).
-  const getEtapaBloqueioStatus = (op: OrdemProducao, et: EtapaExecucaoOP) => {
-    const idx = op.etapas?.findIndex((e) => e.numeroEtapa === et.numeroEtapa) ?? -1;
-    if (idx <= 0) {
-      return {
-        bloqueada: false,
-        motivo: null,
-        pecasLiberadas: op.quantidade,
-        etapaAnteriorNumero: null,
-        etapaAnteriorStatus: null,
-      };
-    }
+  const getEtapaBloqueioStatus = (op: OrdemProducao, et: EtapaExecucaoOP) =>
+    calcularBloqueioEtapa(op, et, apontamentos);
 
-    const etapaAnterior = op.etapas![idx - 1];
-    // Só é bloqueada se a etapa anterior ainda não tiver sido iniciada (permanece 'Pendente')
-    if (etapaAnterior.statusExecucao === 'Pendente') {
-      return {
-        bloqueada: true,
-        motivo: `Aguardando início da Etapa ${etapaAnterior.numeroEtapa} (${etapaAnterior.descricaoEtapa})`,
-        pecasLiberadas: 0,
-        etapaAnteriorNumero: etapaAnterior.numeroEtapa,
-        etapaAnteriorStatus: 'Pendente' as const,
-      };
-    }
+  const getLimiteMaximoParaApontamento = (ap: ApontamentoMES) =>
+    calcularLimiteApontamento(ap, ordens, apontamentos);
 
-    // Peças boas concluídas na etapa anterior
-    const boasAnterior = apontamentos
-      .filter((a) => a.numOp === op.id && a.numeroEtapa === etapaAnterior.numeroEtapa && a.status === 'Concluido')
-      .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-
-    return {
-      bloqueada: false,
-      motivo: null,
-      pecasLiberadas: boasAnterior > 0 ? boasAnterior : op.quantidade,
-      etapaAnteriorNumero: etapaAnterior.numeroEtapa,
-      etapaAnteriorStatus: etapaAnterior.statusExecucao,
-    };
-  };
-
-  // Helper para calcular o limite máximo permitido para apontamento
-  const getLimiteMaximoParaApontamento = (ap: ApontamentoMES) => {
-    const op = ordens.find((o) => o.id === ap.numOp);
-    const idx = op?.etapas?.findIndex((e) => e.numeroEtapa === ap.numeroEtapa) ?? -1;
-
-    if (idx <= 0) {
-      const jaConcluido = apontamentos
-        .filter(
-          (a) =>
-            a.numOp === ap.numOp &&
-            a.numeroEtapa === ap.numeroEtapa &&
-            a.status === 'Concluido' &&
-            a.id !== ap.id
-        )
-        .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
-      return {
-        maximo: Math.max(0, (op?.quantidade || 0) - jaConcluido),
-        origem: `Meta da OP (${op?.quantidade || 0} peças)`,
-        etapaAnteriorNumero: null,
-      };
-    }
-
-    const etapaAnterior = op!.etapas![idx - 1];
-    const boasAnterior = apontamentos
-      .filter((a) => a.numOp === ap.numOp && a.numeroEtapa === etapaAnterior.numeroEtapa && a.status === 'Concluido')
-      .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-
-    const jaConcluido = apontamentos
-      .filter(
-        (a) =>
-          a.numOp === ap.numOp &&
-          a.numeroEtapa === ap.numeroEtapa &&
-          a.status === 'Concluido' &&
-          a.id !== ap.id
-      )
-      .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
-
-    const limiteMaximo =
-      etapaAnterior.statusExecucao === 'Concluída' || boasAnterior > 0
-        ? Math.max(0, boasAnterior - jaConcluido)
-        : Math.max(0, (op?.quantidade || 0) - jaConcluido);
-
-    return {
-      maximo: limiteMaximo,
-      origem:
-        boasAnterior > 0
-          ? `Peças Boas Aprovadas na Etapa ${etapaAnterior.numeroEtapa} (${boasAnterior} peças)`
-          : `Lote da OP em Fluxo Contínuo (${op?.quantidade || 0} peças)`,
-      etapaAnteriorNumero: etapaAnterior.numeroEtapa,
-    };
-  };
-
-  const handleIniciar = (e: React.FormEvent) => {
+  const handleIniciar = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErroInicio(null);
     if (!opSelecionada || etapaSelecionada === '' || !maquinaSelecionada) {
-      alert('Selecione a OP, a etapa do roteiro e a máquina.');
+      setErroInicio('Selecione a OP, a etapa do roteiro e a máquina.');
       return;
     }
 
@@ -270,18 +188,20 @@ export const TerminalOperadorView: React.FC<Props> = ({
       if (etapaObj) {
         const statusBloqueio = getEtapaBloqueioStatus(ordemAtual, etapaObj);
         if (statusBloqueio.bloqueada) {
-          alert(`⛔ Etapa Bloqueada: ${statusBloqueio.motivo}. A etapa anterior precisa estar 100% concluída.`);
+          setErroInicio(`⛔ Etapa Bloqueada: ${statusBloqueio.motivo}.`);
           return;
         }
       }
     }
 
-    onIniciarProducao(opSelecionada, Number(etapaSelecionada), maquinaSelecionada);
-    // Limpar seleção
-    setEtapaSelecionada('');
+    const ok = await onIniciarProducao(opSelecionada, Number(etapaSelecionada), maquinaSelecionada);
+    if (ok !== false) {
+      setEtapaSelecionada('');
+    }
   };
 
   const abrirModalFechar = (ap: ApontamentoMES) => {
+    setErroFechamento(null);
     setApontamentoParaFechar(ap);
     const limite = getLimiteMaximoParaApontamento(ap);
     const op = ordens.find((o) => o.id === ap.numOp);
@@ -292,31 +212,32 @@ export const TerminalOperadorView: React.FC<Props> = ({
     setMotivoRefugoInput('');
   };
 
-  const handleConfirmarFechamento = (e: React.FormEvent) => {
+  const handleConfirmarFechamento = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!apontamentoParaFechar) return;
+    setErroFechamento(null);
 
     if (qtdBoasInput < 0 || refugoInput < 0) {
-      alert('Quantidades não podem ser negativas.');
+      setErroFechamento('Quantidades não podem ser negativas.');
       return;
     }
 
     if (qtdBoasInput === 0 && refugoInput === 0) {
-      alert('Informe ao menos 1 peça boa ou 1 refugo.');
+      setErroFechamento('Informe ao menos 1 peça boa ou 1 refugo.');
       return;
     }
 
     const limite = getLimiteMaximoParaApontamento(apontamentoParaFechar);
     const total = qtdBoasInput + refugoInput;
     if (total > limite.maximo) {
-      alert(
-        `⛔ Regra MES Violada: Quantidade informada (${total}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}. Nenhuma etapa pode produzir mais peças do que as liberadas pela etapa anterior!`
+      setErroFechamento(
+        `⛔ Regra MES Violada: Quantidade informada (${total}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}.`
       );
       return;
     }
 
     if (refugoInput > 0 && !motivoRefugoInput.trim()) {
-      alert('⚠️ O motivo do refugo é obrigatório quando há peças refugadas.');
+      setErroFechamento('⚠️ O motivo do refugo é obrigatório quando há peças refugadas.');
       return;
     }
 
@@ -325,35 +246,40 @@ export const TerminalOperadorView: React.FC<Props> = ({
     const novoSaldoEstimado = Math.max(0, (etapaAtual?.saldoResidual ?? 0) - total);
     const concluiuEtapa = novoSaldoEstimado === 0;
 
-    onFecharApontamento(
+    const ok = await onFecharApontamento(
       apontamentoParaFechar.id,
       qtdBoasInput,
       refugoInput,
       refugoInput > 0 ? motivoRefugoInput : undefined
     );
 
-    setEtapaRecemConcluida({
-      apontamentoId: apontamentoParaFechar.id,
-      numOp: apontamentoParaFechar.numOp,
-      numeroEtapa: apontamentoParaFechar.numeroEtapa,
-      descricaoEtapa: apontamentoParaFechar.descricaoEtapa,
-      qtdBoas: qtdBoasInput,
-      refugo: refugoInput,
-      concluiuEtapa,
-      timestamp: Date.now(),
-    });
-    setApontamentoParaFechar(null);
+    if (ok !== false) {
+      setEtapaRecemConcluida({
+        apontamentoId: apontamentoParaFechar.id,
+        numOp: apontamentoParaFechar.numOp,
+        numeroEtapa: apontamentoParaFechar.numeroEtapa,
+        descricaoEtapa: apontamentoParaFechar.descricaoEtapa,
+        qtdBoas: qtdBoasInput,
+        refugo: refugoInput,
+        concluiuEtapa,
+        timestamp: Date.now(),
+      });
+      setApontamentoParaFechar(null);
+    }
   };
 
-  const handleDispararParada = (e: React.FormEvent) => {
+  const handleDispararParada = async (e: React.FormEvent) => {
     e.preventDefault();
+    setErroParada(null);
     if (!paradaMaquinaCodigo) {
-      alert('Selecione qual máquina está parando.');
+      setErroParada('Selecione qual máquina está parando.');
       return;
     }
-    onRegistrarParada(paradaMaquinaCodigo, paradaMotivo, paradaObs);
-    setParadaMaquinaCodigo('');
-    setParadaObs('');
+    const ok = await onRegistrarParada(paradaMaquinaCodigo, paradaMotivo, paradaObs);
+    if (ok !== false) {
+      setParadaMaquinaCodigo('');
+      setParadaObs('');
+    }
   };
 
   return (
@@ -558,6 +484,12 @@ export const TerminalOperadorView: React.FC<Props> = ({
             </div>
 
             <form onSubmit={handleIniciar} className="space-y-4">
+              {erroInicio && (
+                <div className="p-2.5 rounded-lg bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-xs text-red-700 dark:text-red-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0" />
+                  <span>{erroInicio}</span>
+                </div>
+              )}
               {/* Indicador Informativo Multi-Máquinas */}
               {atividadesAtivas.length > 0 && (
                 <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/60 rounded-xl text-xs text-blue-800 dark:text-blue-300 flex items-center justify-between gap-2.5">
@@ -1145,6 +1077,12 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <h4 className="text-xs font-bold text-red-900 dark:text-red-300 uppercase tracking-wider">
               Disparar Nova Parada
             </h4>
+            {erroParada && (
+              <div className="p-2 rounded-lg bg-red-100 dark:bg-red-950/60 border border-red-300 dark:border-red-800 text-[11px] text-red-800 dark:text-red-300 flex items-center gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>{erroParada}</span>
+              </div>
+            )}
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1425,6 +1363,14 @@ export const TerminalOperadorView: React.FC<Props> = ({
                 </div>
               )}
 
+              {/* Alerta de erro inline do fechamento */}
+              {erroFechamento && (
+                <div className="p-3 mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-xs text-red-800 dark:text-red-300 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+                  <span>{erroFechamento}</span>
+                </div>
+              )}
+
               <form onSubmit={handleConfirmarFechamento} className="space-y-4">
                 <div className="grid grid-cols-2 gap-3">
                   <div>
@@ -1511,10 +1457,10 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   </button>
                   <button
                     type="submit"
-                    disabled={invalidoSemPecas || excedeuLimite || refugoSemMotivo}
+                    disabled={isSubmitting || invalidoSemPecas || excedeuLimite || refugoSemMotivo}
                     className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer"
                   >
-                    Confirmar e Baixar Saldo
+                    {isSubmitting ? 'Salvando...' : 'Confirmar e Baixar Saldo'}
                   </button>
                 </div>
               </form>

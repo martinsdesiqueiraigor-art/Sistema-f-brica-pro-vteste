@@ -26,6 +26,7 @@ interface Props {
 export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
   const [opSelecionadaId, setOpSelecionadaId] = useState<string>(ordens[0]?.id || '');
   const [modalImprimirOpen, setModalImprimirOpen] = useState(false);
+  const [avisoCsv, setAvisoCsv] = useState<string | null>(null);
 
   const opAtual = ordens.find((o) => o.id === opSelecionadaId) || ordens[0];
   const apontamentosOP = apontamentos.filter(
@@ -41,9 +42,10 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
 
   const exportarCSVOP = () => {
     if (!opAtual || apontamentosOP.length === 0) {
-      alert('Nenhum apontamento para exportar nesta OP.');
+      setAvisoCsv('Nenhum apontamento concluído para exportar nesta OP.');
       return;
     }
+    setAvisoCsv(null);
 
     let csv = 'OP,Etapa,Descricao,Operador,Maquina,Pecas_Boas,Refugo,Data_Inicio,Data_Fim\n';
     apontamentosOP.forEach((a) => {
@@ -103,6 +105,22 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
           </button>
         </div>
       </div>
+
+      {avisoCsv && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{avisoCsv}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setAvisoCsv(null)}
+            className="text-[11px] font-bold underline cursor-pointer"
+          >
+            Fechar
+          </button>
+        </div>
+      )}
 
       {opAtual ? (
         <>

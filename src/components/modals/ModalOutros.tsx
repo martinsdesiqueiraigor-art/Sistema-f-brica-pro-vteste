@@ -1,14 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle, Plus, Trash2, Ruler, Package } from 'lucide-react';
 import { BoM, CentroTrabalho, InspecaoQualidade, MaterialEstoque, Produto, ItemBoM } from '../../types';
-
-const round3 = (n: number) => Math.round(n * 1000) / 1000;
-
-const isMaterialLinear = (mat?: MaterialEstoque) => {
-  if (!mat) return false;
-  const u = (mat.unidade || '').toLowerCase();
-  return u === 'metros' || u === 'm';
-};
+import { calcularConsumoLinearMetros, isMaterialLinear, round3 } from '../../domain';
 
 // Modal BoM Estruturada (com Medida em mm -> Metros para Barras/Tubos e Quantidade Exata para Insumos)
 export const ModalNovaBom: React.FC<{
@@ -59,8 +52,10 @@ export const ModalNovaBom: React.FC<{
   const matAtual =
     materiaisSelecionaveis.find((m) => m.id === matSelecionadoId) || materiaisSelecionaveis[0];
   const isLinear = isMaterialLinear(matAtual);
-  const metrosCalculadosUnitario = round3(
-    ((Math.max(1, medidaMm) + Math.max(0, perdaCorteMm)) / 1000) * Math.max(1, qtdPecasPorProduto)
+  const metrosCalculadosUnitario = calcularConsumoLinearMetros(
+    medidaMm,
+    perdaCorteMm,
+    qtdPecasPorProduto
   );
 
   const handleAdicionarItem = () => {
