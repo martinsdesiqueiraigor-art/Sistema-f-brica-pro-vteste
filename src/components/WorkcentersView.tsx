@@ -1,6 +1,7 @@
-import React from 'react';
-import { Plus, Edit3, Trash2, Wrench, Activity, UserCheck, AlertTriangle, CheckCircle2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, Edit3, Trash2, UserCheck, AlertTriangle, CheckCircle2, QrCode } from 'lucide-react';
 import { CentroTrabalho, ParadaMaquina } from '../types';
+import { QrLabelsModal } from './modals/QrLabelsModal';
 
 interface Props {
   centros: CentroTrabalho[];
@@ -19,6 +20,7 @@ export const WorkcentersView: React.FC<Props> = ({
   onExcluirCentro,
   onAlternarStatus,
 }) => {
+  const [qrModalOpen, setQrModalOpen] = useState(false);
   const paradasAtivas = paradas.filter((p) => p.status === 'Ativa');
 
   return (
@@ -33,14 +35,25 @@ export const WorkcentersView: React.FC<Props> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={onAbrirNovoCentro}
-          className="px-4 py-2 bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-        >
-          <Plus className="w-4 h-4" />
-          <span>+ Nova Máquina / Centro</span>
-        </button>
+        <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => setQrModalOpen(true)}
+            className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <QrCode className="w-4 h-4 text-amber-500" />
+            <span>Etiquetas QR Máquinas</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onAbrirNovoCentro}
+            className="px-4 py-2 bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
+          >
+            <Plus className="w-4 h-4" />
+            <span>+ Nova Máquina / Centro</span>
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -147,6 +160,13 @@ export const WorkcentersView: React.FC<Props> = ({
           );
         })}
       </div>
+
+      <QrLabelsModal
+        isOpen={qrModalOpen}
+        onClose={() => setQrModalOpen(false)}
+        modo="maquinas"
+        centros={centros}
+      />
     </div>
   );
 };

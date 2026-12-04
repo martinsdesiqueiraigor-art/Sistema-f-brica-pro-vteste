@@ -11,7 +11,7 @@ import {
   PARADAS_INICIAIS,
   PRODUTOS_INICIAIS,
   ROTEIROS_INICIAIS,
-} from '../data/initialData';
+} from './defaultSeed';
 import { LogAuditoria } from '../types';
 import { safeStorage } from '../utils/storage';
 import { FabricaDatabaseState } from './types';

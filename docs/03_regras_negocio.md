@@ -1,6 +1,6 @@
-# 03. Regras de Negócio — Especificação Técnica (Código Atual)
+# 03. Regras de Negócio — Especificação Técnica
 
-Este documento consolida todas as regras de negócio implementadas no sistema (`src/App.tsx`, `src/components/DashboardView.tsx`, `src/components/TerminalOperadorView.tsx`, `src/components/PainelAndonView.tsx`, `src/components/modals/ModalNovaOrdem.tsx`, `src/components/modals/ModalOutros.tsx`). Toda refatoração ou migração para Flask/SQLite deve preservar integralmente estes comportamentos.
+Este documento consolida as regras implementadas hoje no sistema (`src/domain/*` e `backend/domain_rules.py`) e especifica as evoluções aprovadas para as próximas fases.
 
 ---
 
@@ -8,138 +8,123 @@ Este documento consolida todas as regras de negócio implementadas no sistema (`
 
 ### 1.1 Precisão Numérica
 - Todos os cálculos decimais utilizam arredondamento explícito para **3 casas decimais**:
-  ```ts
-  round3(n) = Math.round(n * 1000) / 1000
-  ```
+  - Frontend (`src/domain/formatters.ts`): `round3(n) = Math.round(n * 1000) / 1000`
+  - Backend (`backend/db.py`): `round3(n)` equivalente antes da persistência no SQLite.
 
 ### 1.2 Materiais Lineares (`barra de aço`, `tubo`, `tarugo`)
-- Um item de estoque é tratado como linear quando `unidade` for `'metros'` ou `'m'` (`isMaterialLinear`).
-- Opcionalmente, `MaterialEstoque.comprimentoBarraPadrao` (ex.: `6` m ou `3` m) é usado como referência informativa na UI (`saldo / comprimentoBarraPadrao` barras).
+- Um item de estoque é tratado como linear quando `unidade` for `'metros'` ou `'m'`.
+- `MaterialEstoque.comprimentoBarraPadrao` (ex.: `6` m ou `3` m) exibe o equivalente informativo em barras comerciais.
 - Na estrutura `ItemBoM` (`tipoConsumo = 'linear_metros'`):
-  - `medidaMm`: comprimento unitário da peça em milímetros (`>= 1`).
-  - `perdaCorteMm`: perda de corte / sobremetal de serra em milímetros (`>= 0`).
-  - `qtdPecasPorProduto`: quantidade de peças dessa medida por 1 unidade do produto (`>= 1`).
-  - **Fórmula unitária (em metros por unidade produzida)**:
-    $$\text{quantidadePorUnidade (m)} = \text{round3}\left(\frac{\text{medidaMm} + \text{perdaCorteMm}}{1000} \times \text{qtdPecasPorProduto}\right)$$
+  $$\text{quantidadePorUnidade (m)} = \text{round3}\left(\frac{\text{medidaMm} + \text{perdaCorteMm}}{1000} \times \text{qtdPecasPorProduto}\right)$$
 
 ### 1.3 Insumos e Componentes Unitários (`tipoConsumo = 'unitario'`)
 - Unidades suportadas: `un`, `peças`, `jogos`, `litros`, `kg`.
-- O usuário informa diretamente `quantidadePorUnidade` (mínimo `0.01`, passo `0.01`), arredondado com `round3`.
 
 ---
 
-## 2. Consulta de Disponibilidade e Reserva na OP (`ModalNovaOrdem` & `handleSalvarOrdem`)
+## 2. Consulta de Disponibilidade e Reserva na OP (`src/domain/estoque.ts` & `backend/app.py`)
 
 Ao criar ou editar uma OP de lote `Q`:
 1. Localiza-se a `BoM` correspondente pelo `produtoId` ou nome do produto.
 2. Para cada `ItemBoM`:
    - `quantidadeNecessaria = round3(item.quantidadePorUnidade * Q)`
-   - Se estiver **editando** a mesma OP, desconta-se a reserva prévia da própria OP para evitar autocompetição:
-     `reservadoPorOutras = max(0, round3(mat.reservado - reservaPreviaDestaOp))`
+   - Na **edição**, desconta-se a reserva prévia da própria OP para evitar autocompetição (`reservadoPorOutras = max(0, round3(mat.reservado - reservaPreviaDestaOp))`).
    - `saldoDisponivelReal = round3(max(0, mat.quantidade - reservadoPorOutras))`
    - `atendido = saldoDisponivelReal >= quantidadeNecessaria`
    - `quantidadeReservada = round3(min(quantidadeNecessaria, saldoDisponivelReal))`
    - `faltante = atendido ? 0 : round3(quantidadeNecessaria - saldoDisponivelReal)`
-   - `detalheCalculo`: string formatada com memória de cálculo (ex.: `"Camisa: 1x 850mm (+5mm corte) = 0,855 m/un"`).
-3. **Status de Estoque da OP**:
-   - `'Liberado'` se não houver itens na BoM ou se **todos** os itens tiverem `atendido === true`.
-   - `'Pendente de Matéria-Prima'` caso falte qualquer item.
-4. **Persistência de Reserva**:
-   - **Criação de OP**: soma `quantidadeReservada` em `MaterialEstoque.reservado`.
-   - **Edição de OP**: aplica apenas o `delta = round3(resNova - resAntiga)` em `MaterialEstoque.reservado`.
-   - **Exclusão de OP (`handleExcluirOrdem`)**: subtrai toda a `quantidadeReservada` remanescente em `ordem.reservasMaterial` de `MaterialEstoque.reservado`.
-5. **Saída Manual de Estoque (`ModalMovimentacao`)**:
-   - Uma saída manual (`tipo = 'saida'`) é bloqueada se `quantidade > round3(max(0, mat.quantidade - mat.reservado))`.
+3. **Status de Estoque da OP**: `'Liberado'` se todos os itens estiverem atendidos (ou se não houver itens), senão `'Pendente de Matéria-Prima'`.
+4. **Exclusão de OP**: libera integralmente suas reservas de volta ao saldo disponível do almoxarifado.
+5. **Saída Manual de Estoque**: bloqueada se `quantidade > round3(max(0, mat.quantidade - mat.reservado))`.
 
 ---
 
 ## 3. Baixa Automática de Estoque (Backflush) e Entrada de Acabados
 
-Executada dentro de `handleFecharApontamento(idApontamento, qtdBoas, refugo, motivoRefugo)`:
-
-1. **Base de consumo**: `totalProcessado = qtdBoas + refugo` (peças boas e refugos consomem matéria-prima/insumos igualmente).
-2. **Regra de Ponto de Uso por Etapa**:
-   - Se a OP tiver apenas **1 etapa** (`etapas.length <= 1`), todos os itens reservados da BoM são baixados ao fechar essa etapa.
+Executada atomicamente dentro de `fecharApontamento` (SQLite `BEGIN IMMEDIATE`):
+1. **Base de consumo**: `totalProcessado = qtdBoas + refugo`.
+2. **Ponto de Uso por Etapa**:
+   - Se a OP tiver **1 etapa**: baixa todos os itens reservados da BoM.
    - Se a OP tiver **múltiplas etapas**:
-     - **1ª Etapa (`etapaIndex === 0`)**: baixa apenas materiais da categoria `'Matéria-prima'`.
+     - **1ª Etapa (`etapaIndex === 0`)**: baixa materiais com `categoria === 'Matéria-prima'`.
      - **Etapas intermediárias**: não realizam backflush.
-     - **Última Etapa (`etapaIndex === etapas.length - 1`)**: baixa materiais cuja categoria seja diferente de `'Matéria-prima'` (`'Insumos'` e `'Componentes'`).
-3. **Cálculo e Atualização Atômica**:
-   - `qtdConsumir = round3((qtdBoas + refugo) * itemBom.quantidadePorUnidade)` (fator padrão `1` se não encontrado).
-   - Decrementa `MaterialEstoque.quantidade` (físico) em `qtdConsumir` (mínimo `0`).
-   - Decrementa `MaterialEstoque.reservado` (almoxarifado) e `ReservaMaterialOP.quantidadeReservada` (na OP) em `qtdConsumir` (mínimo `0`).
-4. **Entrada Automática em Produtos Acabados**:
-   - Ao fechar apontamento na **Última Etapa** com `qtdBoas > 0`, busca item de estoque com `categoria === 'Produtos Acabados'` cujo nome corresponda ao nome do produto da OP e soma `qtdBoas` ao seu saldo físico.
+     - **Última Etapa (`etapaIndex === etapas.length - 1`)**: baixa materiais com `categoria !== 'Matéria-prima'` (`'Insumos'` e `'Componentes'`).
+3. **Entrada Automática em Produtos Acabados**:
+   - Ao fechar apontamento na **Última Etapa** com `qtdBoas > 0`, soma `qtdBoas` ao item correspondente em `'Produtos Acabados'`.
 
 ---
 
-## 4. Regras de Chão de Fábrica (MES — Início e Fechamento)
+## 4. Regras de Chão de Fábrica (MES — `src/domain/mes.ts` & `backend/domain_rules.py`)
 
-### 4.1 Regras no Início de Produção (`handleIniciarProducao`)
-1. **Bloqueio por Parada Ativa (Andon)**: máquina com `ParadaMaquina.status === 'Ativa'` bloqueia qualquer novo apontamento.
-2. **Máquina Exclusiva**: máquina com `ApontamentoMES.status === 'Ativo'` não pode receber outro apontamento simultâneo.
-3. **Operação Multi-Máquina**: **permitido** ao mesmo operador possuir múltiplas atividades `Ativo` simultaneamente em máquinas diferentes (gera aviso informativo).
-4. **Etapa já Concluída**: etapa com `statusExecucao === 'Concluída'` ou `saldoResidual <= 0` é bloqueada.
-5. **Fluxo Contínuo / Sobreposição de Etapas**:
-   - A 1ª etapa (`etapaIndex === 0`) sempre pode iniciar.
-   - Qualquer etapa posterior (`etapaIndex > 0`) pode iniciar se a etapa imediatamente anterior já foi **iniciada** (`etapaAnterior.statusExecucao !== 'Pendente'`, ou seja, `'Em Execução'` ou `'Concluída'`). Se estiver `'Pendente'`, o início é bloqueado.
+### 4.1 Início de Produção
+1. **Bloqueio por Parada Ativa (Andon)**: máquina com parada `'Ativa'` não inicia produção.
+2. **Máquina Exclusiva**: máquina com apontamento `'Ativo'` bloqueia segundo apontamento simultâneo.
+3. **Operação Multi-Máquina**: permitido ao mesmo operador conduzir múltiplas máquinas simultaneamente (gera aviso informativo).
+4. **Etapa Concluída**: etapa com `statusExecucao === 'Concluída'` ou `saldoResidual <= 0` é bloqueada.
+5. **Fluxo Contínuo / Sobreposição**: 1ª etapa sempre pode iniciar; etapas seguintes exigem apenas que a etapa imediatamente anterior não esteja mais `'Pendente'`.
 
-### 4.2 Regras no Fechamento de Apontamento (`handleFecharApontamento`)
-1. **Não-negatividade e mínimo**: `qtdBoas >= 0`, `refugo >= 0` e `(qtdBoas + refugo) > 0`.
-2. **Motivo Obrigatório de Refugo**: se `refugo > 0`, `motivoRefugo` não pode ser vazio.
-3. **Trava de Teto Produtivo (Regra Crítica)**:
-   - **Na 1ª Etapa**: `maximoPermitido = max(0, op.quantidade - pecasJaApontadasNesta)` (soma de `qtdBoas + refugo` já concluídos na mesma etapa).
-   - **Nas Etapas Seguintes (`etapaIndex > 0`)**:
-     - Soma `pecasBoasAnterior` (`qtdBoas` concluídas na etapa `idx - 1` — refugos da etapa anterior **não** passam adiante).
-     - Soma `pecasJaApontadasNesta` (`qtdBoas + refugo` já concluídos nesta etapa).
-     - Se `etapaAnterior.statusExecucao === 'Concluída' || pecasBoasAnterior > 0`, o teto é `max(0, pecasBoasAnterior - pecasJaApontadasNesta)`.
-     - Caso a etapa anterior esteja em fluxo contínuo (`'Em Execução'`) sem nenhum fechamento ainda (`pecasBoasAnterior === 0`), o limite temporário respeita `max(0, op.quantidade - pecasJaApontadasNesta)` no frontend/backend. *(Nota de evolução para Fase 2: em fluxo contínuo estrito no servidor, considerar exigir ao menos um apontamento parcial concluído na etapa anterior antes de fechar a etapa seguinte.)*
-4. **Atualização de Saldo e Progresso da OP**:
+### 4.2 Fechamento de Apontamento e Trava de Teto Produtivo
+1. `qtdBoas >= 0`, `refugo >= 0` e `(qtdBoas + refugo) > 0`.
+2. Se `refugo > 0`, `motivoRefugo` é obrigatório.
+3. **Trava de Teto Produtivo**:
+   - **1ª Etapa**: `maximoPermitido = max(0, op.quantidade - jaConcluidoNesta)`.
+   - **Etapas Seguintes**: respeitam `boasAnterior` (peças boas da etapa anterior — refugos anteriores não passam adiante) quando já houver apontamento concluído ou fechamento da etapa anterior, ou `op.quantidade` durante fluxo contínuo inicial.
+4. **Atualização de Progresso e Status**:
    - `novoSaldo = max(0, etapa.saldoResidual - (qtdBoas + refugo))`
-   - `etapa.statusExecucao`: `'Concluída'` se `novoSaldo === 0`, senão `'Em Execução'`.
-   - `op.progresso`: `round((etapasConcluidas / totalEtapas) * 100)`.
-   - `op.status`: passa para `'concluido'` automaticamente quando todas as etapas atingem `'Concluída'`.
+   - `op.status` passa para `'concluido'` automaticamente quando todas as etapas atingem `'Concluída'`.
 
 ---
 
-## 5. Reabertura de OP por Alteração de Lote (`handleSalvarOrdem`)
+## 5. Reabertura de OP por Alteração de Lote
 
-Quando o PCP edita uma OP e altera `quantidade` (ex.: OP já `'concluido'` tem lote ampliado de `10` para `15`):
-1. Para cada etapa, recalcula `pecasProcessadas` (soma de `qtdBoas + refugo` dos apontamentos `Concluido` daquela etapa) e define `novoSaldo = max(0, novaQuantidade - pecasProcessadas)`.
-2. Atualiza `statusExecucao` da etapa: `'Concluída'` se `novoSaldo === 0`; `'Em Execução'` se há apontamento ativo ou `pecasProcessadas > 0`; senão `'Pendente'`.
-3. Recalcula progresso pela etapa final: `min(100, max(0, round((pecasBoasEtapaFinal / novaQuantidade) * 100)))`.
-4. Se existir qualquer etapa com `saldoResidual > 0` e a OP estava `'concluido'`, a OP é **reaberta** (`'producao'` se já houve entrega na etapa final, ou `'planejado'`), impedindo que uma OP com saldo pendente permaneça marcada como `100% concluída`.
+Quando o PCP amplia `quantidade` de uma OP (inclusive se já estava `'concluido'`), todas as etapas recalculam `saldoResidual = max(0, novaQuantidade - pecasProcessadas)`. Se houver saldo pendente, a OP é reaberta automaticamente (`'producao'` ou `'planejado'`).
 
 ---
 
-## 6. Cálculo de OEE Global (`DashboardView`)
-
-O OEE exibido no Dashboard segue a fórmula clássica:
+## 6. Cálculo de OEE (`src/domain/indicadores.ts`)
 
 $$\text{OEE (\%)} = \text{round}\left(\frac{\text{Disponibilidade} \times \text{Performance} \times \text{Qualidade}}{10000}\right)$$
 
-Onde:
-- **Disponibilidade (%)**: se `centros.length > 0`, `round(((centros.length - centrosParados) / centros.length) * 100)` (fallback `95`), onde `centrosParados` conta centros com `status === 'parado'` ou com parada `'Ativa'`.
-- **Performance (%)**: média de `centro.eficiencia` entre todos os centros cadastrados (fallback `92`).
-- **Qualidade (%)**: considerando apontamentos com `status === 'Concluido'` e `qtdBoas !== null`:
-  - Se `totalPecasBoas + totalRefugo > 0`: `round((totalPecasBoas / (totalPecasBoas + totalRefugo)) * 100)`.
-  - Caso não haja apontamentos concluídos ainda: fallback `98`.
+---
+
+## 7. Máquina de Estados do Painel Andon
+
+Precedência estrita por posto (`CentroTrabalho`):
+1. **`PARADA` (Vermelho)** → existe `ParadaMaquina` `'Ativa'` ou status `'parado'`/`'Parada'`.
+2. **`MANUTENÇÃO` (Âmbar)** → status `'manutencao'`/`'Manutenção'`.
+3. **`PRODUZINDO` (Verde)** → existe `ApontamentoMES` `'Ativo'`.
+4. **`DISPONÍVEL` (Neutro)** → posto livre e operacional.
 
 ---
 
-## 7. Máquina de Estados do Painel Andon (`PainelAndonView`)
+## 8. Evoluções de Regras de Negócio Aprovadas (Fases 4 a 8)
 
-Cada posto (`CentroTrabalho`) assume exatamente **1 dos 4 estados visuais** abaixo, com precedência estrita na avaliação:
+### 8.1 BOM Multinível & OPs Dependentes (Fase 4)
+1. **Separação de Natureza do Item (`Produto.tipoItem`)**:
+   - `'materia_prima'`: barras, tubos, tarugos comprados (sem roteiro próprio);
+   - `'insumo'`: vedações, óleo, eletrodos, componentes comprados;
+   - `'semiacabado'`: peça fabricada internamente com **BoM e Roteiro próprios** (ex.: *Haste*, *Camisa*, *Êmbolo*);
+   - `'acabado'`: conjunto final montado/testado (ex.: *Cilindro Hidráulico CH-100*), cuja BoM referencia os semiacabados e insumos de montagem e cujo Roteiro contém apenas operações de **Montagem Final / Teste**.
+2. **Explosão Automática de OPs (OP Pai → OPs Filhas)**:
+   - Ao criar a **OP Pai** do conjunto acabado (lote $Q$), para cada componente `'semiacabado'` da BoM com fator $k$ por unidade, o sistema cria uma **OP Filha** independente com quantidade $Q \times k$, `opPaiId` preenchido, QR Code próprio, roteiro próprio e reserva de matéria-prima própria.
+   - **Paralelismo real**: as OPs filhas (*Haste*, *Camisa*, *Êmbolo*) executam em paralelo em máquinas diferentes sem bloqueio cruzado nem contaminação de refugo.
+3. **Regra de Liberação da OP Pai (Montagem Final)**:
+   - **Modo Jogo Completo (padrão recomendado)**: a Montagem Final (OP Pai) libera o apontamento até o limite do menor múltiplo disponível entre os semiacabados concluídos das OPs filhas (`min(boasFilha_i / qtdPorUnidade_i)`), permitindo fluxo contínuo sem montar mais conjuntos do que peças prontas.
+   - **Modo Estrito (opcional por OP/configuração)**: exige 100% de conclusão de todas as OPs filhas antes de liberar a primeira etapa da OP Pai.
+4. **Backflush por OP Filha e Estoque de Semiacabado**:
+   - Cada OP Filha consome suas matérias-primas em seu próprio roteiro e credita peças boas no saldo intermediário do semiacabado; a OP Pai consome os semiacabados + insumos de montagem e credita o Produto Acabado final.
 
-1. **`PARADA` (Prioridade 1 — Vermelho)**:
-   - Condição: existe `ParadaMaquina` com `status === 'Ativa'` para `centro.codigo`, **ou** `centro.status === 'parado'`, **ou** `centro.statusOperacional === 'Parada'`.
-   - Comportamento: exibe motivo, operador que acionou e cronômetro do tempo parado; bloqueia novos apontamentos; oferece ação **Retomar Máquina** (encerra a `ParadaMaquina` com `dataHoraFim` e retorna o centro para `'Ativa'`).
-2. **`MANUTENÇÃO` (Prioridade 2 — Âmbar)**:
-   - Condição: não está em `PARADA`, e `centro.status === 'manutencao'` ou `centro.statusOperacional === 'Manutenção'`.
-   - Comportamento: indica parada preventiva/setup técnico e oferece ação **Liberar Máquina** (retorna para `'Ativa'`).
-3. **`PRODUZINDO` (Prioridade 3 — Verde)**:
-   - Condição: máquina ativa/disponível e existe `ApontamentoMES` com `status === 'Ativo'` para `centro.codigo`.
-   - Comportamento: exibe `numOp`, `numeroEtapa`, produto, operador ativo e cronômetro ao vivo; permite **Ver Apontamento** ou acionar **Parar** (modal Andon).
-4. **`DISPONÍVEL` (Prioridade 4 — Neutro)**:
-   - Condição: máquina ativa, sem parada ativa, sem manutenção e sem apontamento ativo.
-   - Comportamento: exibe operador padrão, produção acumulada do dia (`boasHoje`, `refugoHoje` e `%` sobre `capacidade`) e ações **Apontar OP**, **Manutenção** e **Parar**.
+### 8.2 Capacidade de Máquina em Horas/Dia e Simulação por Peça (Fase 4)
+- `CentroTrabalho` adota `capacidadeHorasDia` (ex.: `8,0 h/dia`) no lugar de `peças/dia` fixo.
+- Capacidade estimada de peças/dia para uma operação de ciclo $T_{\text{ciclo}}$ (min):
+  $$\text{Peças/dia} = \left\lfloor \frac{\text{capacidadeHorasDia} \times 60 \times \left(\frac{\text{eficiencia}}{100}\right)}{T_{\text{ciclo}}} \right\rfloor$$
+
+### 8.3 Governança de Turno, Paradas Longas e Fila de Validação (Fase 5)
+1. **Comentário Obrigatório em Paradas Longas**: quando uma parada ativa atingir duração $\ge \text{parametro.comentarioParadaMin}$ (padrão `15` min), exigir preenchimento de observação técnica ao retomar a máquina.
+2. **Fechamento Automático de Fim de Turno**: rotina manual pelo supervisor ou programada para o horário `fimTurno` (ex.: `22:00`) encerra apontamentos esquecidos abertos e os encaminha para a **Fila de Validação** (`status_validacao = 'Pendente'`).
+3. **Refugo acima do Saldo / Validação do Supervisor**: apontamentos fechados automaticamente no fim de turno ou casos excepcionais de refugo ficam na fila para o supervisor **Aprovar** (aplicando ajuste de saldo/estoque) ou **Rejeitar/Corrigir**.
+
+### 8.4 Segurança de Conta, Saúde e Backups Automáticos (Fase 6)
+- Bloqueio temporário por 15 min após 5 tentativas consecutivas inválidas de login.
+- Redefinição de senha pelo Admin gera senha temporária com troca obrigatória no próximo acesso.
+- Backup automático diário do arquivo `.db` (no login ou quando último backup > 24h), mantendo retenção configurável (padrão `30` dias) e alerta visual no Painel de Saúde se atrasado.

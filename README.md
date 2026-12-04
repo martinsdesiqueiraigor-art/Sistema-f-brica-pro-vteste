@@ -1,140 +1,114 @@
 # 🏭 Sistema Fábrica PRO — MES & PCP Integrado
 
-Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrado ao **Chão de Fábrica (MES — Manufacturing Execution System)**, desenvolvido para indústrias mecânicas e hidráulicas gerenciarem Ordens de Produção (OP), Ordens de Serviço (OS), roteiros de fabricação, estruturas de produto (BoM), almoxarifado com reserva/baixa automática e monitoramento de máquinas em tempo real.
+Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrado ao **Chão de Fábrica (MES — Manufacturing Execution System)**, projetado para operar em rede local (LAN On-Premise) em indústrias mecânicas e hidráulicas (cilindros hidráulicos, eixos, blocos e conjuntos usinados).
 
 ---
 
-## ✨ Principais Funcionalidades
+## 📌 Estado Atual do Projeto
 
-### 1. Chão de Fábrica (MES)
+| Marco | Status | Escopo Entregue |
+| :--- | :--- | :--- |
+| **Fase 1** | ✅ Concluída | Desacoplamento do domínio (`src/domain/`), serviços assíncronos (`src/services/`) e hooks (`src/hooks/`). |
+| **Fase 2** | ✅ Concluída | Backend On-Premise **Python / Flask + SQLite (WAL + FK ON)**, autenticação **JWT + RBAC** e tempo real via **SSE**. |
+| **Fase 3** | ✅ Concluída | **Leitor de Código de Barras / QR Code** (câmera + USB HID), etiquetas/crachás QR, Ficha de OP com QR por etapa e **Modo Kiosk**. |
+| **Fases 4–8** | 🗓️ Planejadas | BOM Multinível + OPs Dependentes, Capacidade em horas/dia, Kanban por operação, Desenho Técnico, Governança de Turno, Relatórios, APS e Custos — ver [`docs/01_plano_mestre.md`](docs/01_plano_mestre.md). |
+
+---
+
+## ✨ Funcionalidades Disponíveis Hoje
+
+### 1. Chão de Fábrica (MES), QR Code & Kiosk
 - **Terminal do Operador (`TerminalOperadorView`)**:
-  - Seleção rápida de operador por matrícula e turno.
-  - Operação **multi-máquina** (permite conduzir múltiplas atividades simultâneas em máquinas distintas com cronômetros independentes).
-  - **Fluxo contínuo entre etapas**: qualquer etapa pode ser iniciada assim que a etapa anterior tenha sido iniciada (`Em Execução` ou `Concluída`), sem precisar aguardar o término completo da etapa precedente.
-  - **Trava de teto produtivo**: impede apontar quantidade (boas + refugo) superior ao volume aprovado na etapa anterior ou ao saldo da OP.
-  - **Registro obrigatório de motivo de refugo** para rastreabilidade e qualidade.
-  - **Transições visuais animadas** (`motion/react`) ao concluir etapas e atualizar barras de progresso.
+  - Modo **Kiosk** em tela cheia para tablets/totens de chão de fábrica, com controle de acesso por matrícula/crachá.
+  - Leitura de **QR Code / Código de Barras** por câmera (`html5-qrcode`) ou leitor USB HID (emulação de teclado) para selecionar operador, OP, etapa, máquina ou acionar paradas.
+  - Operação **multi-máquina** com cronômetros independentes em tempo real (`tabular-nums`).
+  - **Fluxo contínuo entre etapas** e **trava de teto produtivo** (garantida no cliente e no servidor SQLite).
+  - Registro obrigatório de motivo de refugo e contadores rápidos por toque (`-5`, `-1`, `+1`, `+5`).
 - **Painel Andon — Status das Máquinas (`PainelAndonView`)**:
-  - Cards em tempo real por posto de trabalho com 4 estados explícitos: **Produzindo**, **Disponível**, **Manutenção** e **Parada (Andon)**.
-  - Exibe OP e etapa em execução, operador conectado, cronômetro ao vivo, produção diária e **Modo TV** em tela cheia para chão de fábrica.
-  - Acionamento e retomada rápida de paradas de máquina (Setup, Falta de Matéria-Prima, Quebra, Manutenção, Qualidade).
+  - Sincronização instantânea via **SSE (Server-Sent Events)** entre múltiplos terminais e TVs da fábrica.
+  - 4 estados visuais explícitos (**Parada**, **Manutenção**, **Produzindo**, **Disponível**), **Modo TV** e acionamento/retomada de paradas via tela ou leitor QR.
 - **Consulta & Ficha de OP (`ConsultaOPView`)**:
-  - Rastreabilidade completa de apontamentos por OP, rendimento/yield, detalhamento das reservas BoM, exportação em **CSV** e **Ficha de Fabricação** formatada para impressão.
+  - Busca direta ou via QR Code (`Bipar OP`), rastreabilidade completa de apontamentos, cálculo de rendimento/yield, exportação **CSV** e **Ficha de Fabricação** imprimível com QR da OP e QR individual por etapa.
 
 ### 2. Engenharia, BoM & Almoxarifado Inteligente
-- **Estruturas de Produto (`BomView`)**:
-  - Cálculo automático em **metros** para materiais lineares (barras, tubos, tarugos) a partir da **medida de corte da peça em milímetros (`mm`) + perda de corte/serra (`mm`) × quantidade de peças por unidade**.
-  - Especificação exata de consumo unitário para insumos e componentes (`litros`, `kg`, `jogos`, `un`).
-- **Reserva na OP & Baixa Automática / Backflush (`EstoqueView` e `ModalNovaOrdem`)**:
-  - Ao criar ou editar uma OP, o sistema consulta o saldo físico descontando reservas de outras OPs e exibe o **Disponível Real** e o status (**Liberado** ou **Pendente de Matéria-Prima**).
-  - Na conclusão do apontamento, realiza a **baixa automática (backflush)** de matérias-primas na primeira etapa e de insumos/componentes na etapa final, além de dar entrada automática de peças boas em **Produtos Acabados**.
-  - A exclusão de uma OP libera automaticamente suas reservas de volta ao saldo livre.
-  - Exibição equivalente em barras comerciais para itens controlados em metros (ex.: barras de 6 m ou 3 m).
+- **Estruturas de Produto (`BomView`)**: conversão automática de **mm → metros** para barras e tubos considerando medida da peça, perda de corte/serra e quantidade por unidade, além de insumos unitários (`litros`, `kg`, `jogos`, `un`).
+- **Reserva na OP & Baixa Automática / Backflush (`EstoqueView` e `ModalNovaOrdem`)**: reserva atômica no SQLite ao criar/editar OP, verificação de saldo disponível real (`físico - reservado`), baixa automática no apontamento e entrada automática em **Produtos Acabados** na conclusão da etapa final.
 
-### 3. Gestão PCP, Qualidade & Auditoria
-- **Dashboard Geral (`DashboardView`)**: Cálculo dinâmico de **OEE Global** (Disponibilidade × Performance × Qualidade), resumo de OPs, alertas de paradas Andon e estoque mínimo.
-- **Quadro Kanban & Lista de OPs (`KanbanView`, `ProducaoView`)**: Movimentação visual entre colunas, reabertura automática de OP concluída caso o PCP aumente a quantidade do lote, e painel expansível de reservas BoM.
-- **Ordens de Serviço (`OrdensServicoView`)**, **Roteiros de Fabricação (`RoteiroView`)**, **Catálogo de Produtos (`ProdutosView`)**, **Postos & Máquinas (`WorkcentersView`)**, **Controle de Qualidade (`QualidadeView`)** e **Histórico & Logs (`HistoricoView`)**.
-- **Exportação & Persistência (`ConfigView`)**: Exportação de relatórios em **PDF**, backup e restauração completa em **JSON**, troca de perfil de acesso e persistência local no navegador (`localStorage`).
+### 3. Gestão PCP, Qualidade, Segurança & Auditoria
+- **Dashboard Geral (`DashboardView`)** com cálculo de **OEE Global** (Disponibilidade × Performance × Qualidade), resumo de OPs, paradas e alertas de estoque mínimo.
+- **Quadro Kanban (`KanbanView`)**, **Ordens de Produção (`ProducaoView`)**, **Ordens de Serviço (`OrdensServicoView`)**, **Roteiros (`RoteiroView`)**, **Postos & Máquinas (`WorkcentersView`)**, **Produtos (`ProdutosView`)**, **Qualidade (`QualidadeView`)**, **Histórico/Auditoria (`HistoricoView`)** e **Administração/Backup (`ConfigView`)**.
+- Autenticação real com **JWT + RBAC** (`admin`, `engenheiro`, `producao`, `operador`), logs *append-only* no SQLite e backup/restauração JSON.
 
 ---
 
-## 🛠️ Tecnologias Utilizadas
+## 🛠️ Stack Tecnológica
 
-- **React 19** + **TypeScript**
-- **Vite 6**
-- **Tailwind CSS v4** (`@tailwindcss/vite`)
-- **Motion (`motion/react`)** para animações de transição e feedback visual
-- **Lucide React** para ícones
-- **jsPDF** + **jsPDF-AutoTable** para geração de relatórios em PDF
+- **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Motion (`motion/react`), Lucide React, `html5-qrcode`, `qrcode`, `jsPDF` + `jspdf-autotable`.
+- **Gateway / Dev Server**: Node.js + Express (`server.ts`, porta `3000`) com proxy para `/api/*` e SSE.
+- **Backend On-Premise**: Python 3.11+, Flask, SQLite 3 (`WAL mode` + `foreign_keys = ON`), PyJWT / Werkzeug Security, Waitress (Windows) / Gunicorn (Linux).
 
 ---
 
 ## 📁 Estrutura do Projeto
 
 ```text
-├── index.html
-├── metadata.json
+├── backend/
+│   ├── app.py                   # API REST Flask, rotas SSE (/api/v1/stream/andon) e auth
+│   ├── auth.py                  # JWT + PBKDF2/scrypt + RBAC + login rápido por crachá
+│   ├── db.py                    # Conexão SQLite WAL, seed inicial e transações BEGIN IMMEDIATE
+│   ├── domain_rules.py          # Regras MES e backflush validadas no servidor
+│   ├── schema.sql               # DDL relacional SQLite
+│   ├── requirements.txt
+│   └── README_ON_PREMISE.md
+├── docs/
+│   ├── 01_plano_mestre.md       # Plano Mestre atualizado (Fases 1–8)
+│   ├── 02_arquitetura.md        # Arquitetura atual e evoluções planejadas
+│   ├── 03_regras_negocio.md     # Especificação de regras PCP, Estoque e MES
+│   ├── 04_modelo_dados.md       # Entidades TypeScript e schema SQLite
+│   └── 05_guia_estilo.md        # Padrões UI/UX industrial e código
+├── server.ts                    # Servidor Express + Vite dev middleware (porta 3000)
 ├── package.json
-├── tsconfig.json
-├── vite.config.ts
 └── src/
-    ├── App.tsx                       # Estado global, regras MES/PCP e orquestração de views/modais
-    ├── index.css                     # Estilos globais e configuração Tailwind CSS v4
-    ├── types.ts                      # Tipagens TypeScript (OP, OS, BoM, Estoque, MES, Andon)
-    ├── data/
-    │   └── initialData.ts            # Base inicial de testes (cilindros, eixos, blocos, barras em metros)
-    ├── utils/
-    │   ├── pdfExport.ts              # Exportação de relatórios em PDF
-    │   └── storage.ts                # Abstração segura para localStorage
-    └── components/
-        ├── DashboardView.tsx         # Indicadores OEE e visão geral PCP/MES
-        ├── TerminalOperadorView.tsx  # Terminal de apontamento MES com regras e animações
-        ├── PainelAndonView.tsx       # Painel ao vivo de status das máquinas e Modo TV
-        ├── ConsultaOPView.tsx        # Rastreabilidade, CSV e impressão de ficha de OP
-        ├── KanbanView.tsx            # Quadro Kanban de ordens de produção
-        ├── ProducaoView.tsx          # Gestão de OPs e visualização de reservas BoM
-        ├── OrdensServicoView.tsx     # Gestão de Ordens de Serviço (OS)
-        ├── RoteiroView.tsx           # Roteiros de fabricação e operações por centro
-        ├── BomView.tsx               # Estruturas de produto (BoM) em mm/metros e insumos
-        ├── WorkcentersView.tsx       # Postos de trabalho e máquinas
-        ├── ProdutosView.tsx          # Catálogo de produtos e especificações técnicas
-        ├── QualidadeView.tsx         # Laudos e inspeções de qualidade
-        ├── EstoqueView.tsx           # Almoxarifado com saldo físico, reservado e disponível
-        ├── HistoricoView.tsx         # Logs de auditoria do sistema
-        ├── ConfigView.tsx            # Perfis de usuário, backup JSON e reset de base
-        ├── Sidebar.tsx               # Menu lateral responsivo
-        ├── Topbar.tsx                # Barra superior com busca, tema e alertas de parada
-        └── modals/
-            ├── ModalNovaOrdem.tsx    # Criação/edição de OP com cálculo de reserva BoM
-            ├── ModalNovoProduto.tsx  # Cadastro de produtos
-            ├── ModalNovaOS.tsx       # Cadastro de ordens de serviço
-            ├── ModalRoteiro.tsx      # Cadastro de roteiros, componentes e operações
-            └── ModalOutros.tsx       # Modais de BoM (medidas mm/m), centros, inspeção e estoque
+    ├── App.tsx                  # Orquestração de views, modais e sessão
+    ├── types.ts                 # Contratos TypeScript de domínio
+    ├── index.css                # Tailwind v4 + regras @media print
+    ├── domain/                  # Regras puras: BoM, estoque, indicadores OEE, MES, scanner QR
+    ├── services/                # Cliente HTTP/SSE (apiClient), authSession e serviços por domínio
+    ├── hooks/                   # Store global (useFabricaStore) e leitor USB HID (useBarcodeHidScanner)
+    ├── utils/                   # Exportação PDF e helpers de armazenamento
+    └── components/              # Views principais, QrCodeImg e modais em components/modals/
 ```
 
 ---
 
-## 🚀 Como Executar Localmente
+## 🚀 Como Executar
 
-### Pré-requisitos
-- **Node.js** 18+ (ou superior)
-- Gerenciador de pacotes **npm** (ou **bun**)
+### 1. Pré-requisitos
+- **Node.js** 18+ e **npm** (ou **bun**)
+- **Python** 3.11+
 
-### Instalação e Execução
+### 2. Desenvolvimento (Frontend + Backend)
+```bash
+# Instalar dependências Node
+npm install
 
-1. **Clone o repositório e acesse a pasta do projeto:**
-   ```bash
-   git clone <url-do-repositorio>
-   cd <pasta-do-projeto>
-   ```
+# Configurar ambiente Python do backend On-Premise
+python -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -r backend/requirements.txt
 
-2. **Instale as dependências:**
-   ```bash
-   npm install
-   ```
+# Iniciar o servidor completo na porta 3000
+npm run dev
+```
 
-3. **Inicie o servidor de desenvolvimento (porta 3000):**
-   ```bash
-   npm run dev
-   ```
-   Acesse no navegador: `http://localhost:3000`
-
-### Scripts Disponíveis
+### 3. Scripts Disponíveis (`package.json`)
 
 | Comando | Descrição |
 | :--- | :--- |
-| `npm run dev` | Inicia o servidor Vite em modo desenvolvimento na porta `3000` |
-| `npm run lint` | Executa a verificação estática de tipos TypeScript (`tsc --noEmit`) |
-| `npm run build` | Compila o projeto para produção na pasta `dist/` |
-| `npm run preview` | Visualiza localmente o build gerado |
-| `npm run clean` | Remove os artefatos de build (`dist` e `server.js`) |
+| `npm run dev` | Inicia o servidor Express + Vite + proxy para o backend Flask na porta `3000` |
+| `npm run start` | Inicia o servidor Node em produção (`server.ts`) |
+| `npm run lint` | Verifica tipagem TypeScript (`tsc --noEmit`) |
+| `npm run build` | Gera o build de produção (`vite build && node scripts/build-single-html.cjs`) |
+| `npm run preview` | Visualiza o build localmente |
 
----
-
-## 🧪 Fluxo Rápido de Testes
-
-1. **Estoque & BoM:** Acesse **Estoque de Materiais** e **Estruturas (BoM)** para conferir barras/tubos controlados em `metros` a partir das medidas de corte em `mm` e os insumos unitários.
-2. **Reserva em OP:** Crie uma nova OP em **Ordens de Produção (OP)** e observe o cálculo automático da demanda e reserva de material no almoxarifado.
-3. **Apontamento MES & Backflush:** No **Terminal Operador**, inicie a **Etapa 10** da `OP-001` na máquina `SR-01` e feche o apontamento para conferir a animação de conclusão e a baixa automática em metros no estoque.
-4. **Painel Andon:** Acesse **Painel Andon (Máquinas)** para acompanhar o status ao vivo de cada máquina, alternar para o **Modo TV** ou acionar/retomar paradas.
+Para instruções dedicadas de implantação em rede local fabril (Waitress/Gunicorn), consulte [`backend/README_ON_PREMISE.md`](backend/README_ON_PREMISE.md).

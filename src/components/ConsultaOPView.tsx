@@ -15,8 +15,12 @@ import {
   TrendingUp,
   Package,
   Lock,
+  QrCode,
 } from 'lucide-react';
-import { OrdemProducao, ApontamentoMES, EtapaExecucaoOP } from '../types';
+import { OrdemProducao, ApontamentoMES } from '../types';
+import { buildQrEtapa, buildQrOp, parseScanCode } from '../domain';
+import { QrCodeImg } from './QrCodeImg';
+import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
 
 interface Props {
   ordens: OrdemProducao[];
@@ -26,6 +30,7 @@ interface Props {
 export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
   const [opSelecionadaId, setOpSelecionadaId] = useState<string>(ordens[0]?.id || '');
   const [modalImprimirOpen, setModalImprimirOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [avisoCsv, setAvisoCsv] = useState<string | null>(null);
 
   const opAtual = ordens.find((o) => o.id === opSelecionadaId) || ordens[0];
@@ -78,7 +83,7 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5 flex-wrap">
           <label className="text-xs font-semibold text-slate-500 dark:text-slate-400">
             Selecionar OP:
           </label>
@@ -96,9 +101,19 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
 
           <button
             type="button"
+            onClick={() => setScannerOpen(true)}
+            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            title="Ler QR Code ou código de barras de uma OP"
+          >
+            <QrCode className="w-4 h-4 text-amber-500" />
+            <span>Bipar OP</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setModalImprimirOpen(true)}
-            className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-            title="Imprimir folha de processo da OP"
+            className="px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+            title="Imprimir folha de processo da OP com QR Codes"
           >
             <Printer className="w-4 h-4" />
             <span>Ficha de Fabricação</span>
@@ -154,11 +169,14 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                 </p>
               </div>
 
-              <div className="text-right">
-                <div className="text-2xl font-black text-amber-600 dark:text-amber-400">
-                  {opAtual.progresso}%
+              <div className="flex items-center gap-4">
+                <div className="text-right">
+                  <div className="text-2xl font-black font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                    {opAtual.progresso}%
+                  </div>
+                  <div className="text-[11px] text-slate-400 font-medium">Progresso da OP</div>
                 </div>
-                <div className="text-[11px] text-slate-400 font-medium">Progresso da OP</div>
+                <QrCodeImg value={buildQrOp(opAtual.id)} size={68} label={opAtual.id} />
               </div>
             </div>
 
@@ -403,20 +421,31 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
               </p>
             </div>
 
-            {/* Dados Principais */}
-            <div className="grid grid-cols-2 gap-4 py-5 border-b border-black text-xs">
-              <div>
-                <p><strong>Nº DA ORDEM (OP):</strong> {opAtual.id}</p>
-                <p className="mt-1"><strong>PRODUTO:</strong> {opAtual.produto}</p>
-                <p className="mt-1"><strong>DESENHO Nº:</strong> {opAtual.numeroDesenho || 'DES-001'}</p>
-                <p className="mt-1"><strong>SÉRIE TÉCNICA:</strong> {opAtual.serie}</p>
+            {/* Dados Principais + QR Code da OP */}
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-5 border-b border-black text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+                <div>
+                  <p><strong>Nº DA ORDEM (OP):</strong> {opAtual.id}</p>
+                  <p className="mt-1"><strong>PRODUTO:</strong> {opAtual.produto}</p>
+                  <p className="mt-1"><strong>DESENHO Nº:</strong> {opAtual.numeroDesenho || 'DES-001'}</p>
+                  <p className="mt-1"><strong>SÉRIE TÉCNICA:</strong> {opAtual.serie}</p>
+                </div>
+                <div>
+                  <p><strong>QUANTIDADE PROGRAMADA:</strong> {opAtual.quantidade} peças</p>
+                  <p className="mt-1"><strong>DATA DE CRIAÇÃO:</strong> {opAtual.dataInicio}</p>
+                  <p className="mt-1"><strong>STATUS DA OP:</strong> {opAtual.status.toUpperCase()}</p>
+                  <p className="mt-1"><strong>STATUS ESTOQUE:</strong> {opAtual.statusEstoque || 'LIBERADO'}</p>
+                  <p className="mt-1"><strong>RESPONSÁVEL PCP:</strong> {opAtual.operador}</p>
+                </div>
               </div>
-              <div>
-                <p><strong>QUANTIDADE PROGRAMADA:</strong> {opAtual.quantidade} peças</p>
-                <p className="mt-1"><strong>DATA DE CRIAÇÃO:</strong> {opAtual.dataInicio}</p>
-                <p className="mt-1"><strong>STATUS DA OP:</strong> {opAtual.status.toUpperCase()}</p>
-                <p className="mt-1"><strong>STATUS ESTOQUE:</strong> {opAtual.statusEstoque || 'LIBERADO'}</p>
-                <p className="mt-1"><strong>RESPONSÁVEL PCP:</strong> {opAtual.operador}</p>
+              <div className="flex flex-col items-center shrink-0">
+                <QrCodeImg
+                  value={buildQrOp(opAtual.id)}
+                  size={88}
+                  label={buildQrOp(opAtual.id)}
+                  className="border-black"
+                />
+                <span className="text-[9px] text-slate-600 mt-1">QR Identificação OP</span>
               </div>
             </div>
 
@@ -468,6 +497,7 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
               <table className="w-full border-collapse border border-black text-xs">
                 <thead>
                   <tr className="bg-slate-100">
+                    <th className="border border-black p-2 text-center">QR Etapa</th>
                     <th className="border border-black p-2 text-left">Etapa</th>
                     <th className="border border-black p-2 text-left">Operação</th>
                     <th className="border border-black p-2 text-left">Máquina</th>
@@ -479,6 +509,13 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                 <tbody>
                   {opAtual.etapas?.map((et) => (
                     <tr key={et.id}>
+                      <td className="border border-black p-1.5 text-center">
+                        <QrCodeImg
+                          value={buildQrEtapa(opAtual.id, et.numeroEtapa)}
+                          size={52}
+                          className="border-slate-300 p-0.5"
+                        />
+                      </td>
                       <td className="border border-black p-2 font-bold">{et.numeroEtapa}</td>
                       <td className="border border-black p-2">{et.descricaoEtapa}</td>
                       <td className="border border-black p-2">{et.codigoMaquinaPadrao}</td>
@@ -527,6 +564,26 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
           </div>
         </div>
       )}
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        titulo="Consultar OP via Código / QR"
+        subtitulo="Leia o QR Code impresso na Ficha de Fabricação da OP"
+        onDetected={(raw) => {
+          const parsed = parseScanCode(raw, { ordens, centros: [], operadores: [] });
+          if (parsed.kind === 'op' || parsed.kind === 'etapa') {
+            const exists = ordens.find((o) => o.id === parsed.opId);
+            if (exists) {
+              setOpSelecionadaId(exists.id);
+              setAvisoCsv(null);
+            } else {
+              setAvisoCsv(`Ordem "${parsed.opId}" não localizada.`);
+            }
+          } else {
+            setAvisoCsv(`Código "${raw}" não corresponde a uma OP válida.`);
+          }
+        }}
+      />
     </div>
   );
 };

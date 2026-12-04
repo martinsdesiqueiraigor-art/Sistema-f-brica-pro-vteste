@@ -14,6 +14,7 @@ import {
   X,
   PauseCircle,
   RotateCcw,
+  QrCode,
 } from 'lucide-react';
 import {
   ApontamentoMES,
@@ -21,7 +22,9 @@ import {
   OrdemProducao,
   ParadaMaquina,
 } from '../types';
-import { avaliarStatusAndonCentros, formatarDuracaoHMS } from '../domain';
+import { avaliarStatusAndonCentros, formatarDuracaoHMS, parseScanCode } from '../domain';
+import { useBarcodeHidScanner } from '../hooks';
+import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
 
 type FiltroStatusAndon = 'todas' | 'produzindo' | 'disponivel' | 'manutencao' | 'parada';
 
@@ -56,6 +59,11 @@ export const PainelAndonView: React.FC<Props> = ({
   const [filtroStatus, setFiltroStatus] = useState<FiltroStatusAndon>('todas');
   const [busca, setBusca] = useState('');
   const [modoTV, setModoTV] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scanAcaoMaquina, setScanAcaoMaquina] = useState<{
+    codigo: string;
+    mensagem: string;
+  } | null>(null);
 
   // Modal rápido de acionamento de parada Andon
   const [maquinaParaParar, setMaquinaParaParar] = useState<CentroTrabalho | null>(null);
@@ -113,6 +121,70 @@ export const PainelAndonView: React.FC<Props> = ({
     setObsParada('');
   };
 
+  const handleCodigoBipado = (raw: string) => {
+    const parsed = parseScanCode(raw, { ordens, centros, operadores: [] });
+    if (parsed.kind === 'parada_maquina') {
+      const centro = centros.find((c) => c.codigo === parsed.codigoMaquina);
+      if (!centro) {
+        setScanAcaoMaquina({
+          codigo: parsed.codigoMaquina,
+          mensagem: `Máquina "${parsed.codigoMaquina}" não encontrada.`,
+        });
+        return;
+      }
+      setFiltroStatus('todas');
+      setBusca(centro.codigo);
+      const paradaExistente = paradas.find(
+        (p) => p.codigoMaquina === centro.codigo && p.status === 'Ativa'
+      );
+      if (paradaExistente) {
+        setScanAcaoMaquina({
+          codigo: centro.codigo,
+          mensagem: `Máquina ${centro.codigo} já está com parada ativa (${paradaExistente.motivo}).`,
+        });
+      } else {
+        setMaquinaParaParar(centro);
+        setMotivoParada('Setup / Troca de Dispositivo');
+        setObsParada('');
+        setScanAcaoMaquina(null);
+      }
+      return;
+    }
+
+    if (parsed.kind === 'maquina') {
+      const centro = centros.find((c) => c.codigo === parsed.codigoMaquina);
+      if (centro) {
+        setFiltroStatus('todas');
+        setBusca(centro.codigo);
+        setScanAcaoMaquina({
+          codigo: centro.codigo,
+          mensagem: `Posto ${centro.codigo} (${centro.nome}) selecionado via leitor QR/USB.`,
+        });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'op' || parsed.kind === 'etapa') {
+      setFiltroStatus('todas');
+      setBusca(parsed.opId);
+      setScanAcaoMaquina({
+        codigo: parsed.opId,
+        mensagem: `Painel filtrado pela ordem ${parsed.opId}.`,
+      });
+      return;
+    }
+
+    setScanAcaoMaquina({
+      codigo: raw,
+      mensagem: `Código "${raw}" não reconhecido para máquina ou OP.`,
+    });
+  };
+
+  useBarcodeHidScanner({
+    enabled: !maquinaParaParar && !scannerOpen,
+    onScan: handleCodigoBipado,
+  });
+
   const horaAtualStr = new Date(agoraMs).toLocaleTimeString('pt-BR', {
     hour: '2-digit',
     minute: '2-digit',
@@ -161,6 +233,20 @@ export const PainelAndonView: React.FC<Props> = ({
 
           <button
             type="button"
+            onClick={() => setScannerOpen(true)}
+            className={`px-3.5 py-2 rounded-lg border text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              modoTV
+                ? 'bg-slate-900 border-slate-700 text-amber-300 hover:bg-slate-800'
+                : 'bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
+            title="Ler QR Code ou Código de Barras de Máquina / OP"
+          >
+            <QrCode className="w-3.5 h-3.5 text-amber-500" />
+            <span>Ler QR</span>
+          </button>
+
+          <button
+            type="button"
             onClick={onIrParaTerminal}
             className="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 dark:bg-amber-600 dark:hover:bg-amber-500 text-white text-xs font-semibold transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -182,6 +268,56 @@ export const PainelAndonView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      {scanAcaoMaquina && (() => {
+        const maqInfo = maquinasEnriquecidas.find(
+          (m) => m.centro.codigo === scanAcaoMaquina.codigo
+        );
+        return (
+          <div className="p-3.5 rounded-xl border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 text-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-amber-900 dark:text-amber-200 font-semibold">
+              <QrCode className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{scanAcaoMaquina.mensagem}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              {maqInfo?.paradaAtiva && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onRetomarParada(maqInfo.paradaAtiva!.id);
+                    setScanAcaoMaquina(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
+                >
+                  Retomar {maqInfo.centro.codigo}
+                </button>
+              )}
+              {maqInfo && !maqInfo.paradaAtiva && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMaquinaParaParar(maqInfo.centro);
+                    setScanAcaoMaquina(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer"
+                >
+                  Parar {maqInfo.centro.codigo}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setScanAcaoMaquina(null);
+                  setBusca('');
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-200 font-semibold cursor-pointer"
+              >
+                Limpar
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Resumo Numérico do Parque Fabril */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
@@ -685,6 +821,13 @@ export const PainelAndonView: React.FC<Props> = ({
           </motion.div>
         )}
       </AnimatePresence>
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        titulo="Leitor Andon — Máquina ou OP"
+        subtitulo="Bipe o QR Code do posto de trabalho, parada Andon ou Ordem de Produção"
+        onDetected={handleCodigoBipado}
+      />
     </div>
   );
 };

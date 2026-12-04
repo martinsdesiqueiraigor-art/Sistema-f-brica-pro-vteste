@@ -1,40 +1,48 @@
 # 01. Plano Mestre — Sistema Fábrica PRO (MES & PCP)
 
-## 1. Visão Geral do Sistema Atual
+## 1. Visão Geral e Estado Atual
 
-O **Sistema Fábrica PRO** é uma aplicação web SPA (*Single Page Application*) que unifica **PCP (Planejamento e Controle da Produção)**, **Engenharia de Produto** e **MES (Manufacturing Execution System)** para indústrias mecânicas e hidráulicas (cilindros hidráulicos, eixos, blocos e conjuntos usinados).
+O **Sistema Fábrica PRO** é uma plataforma web On-Premise que unifica **PCP (Planejamento e Controle da Produção)**, **Engenharia de Produto** e **MES (Manufacturing Execution System)** para indústrias mecânicas e hidráulicas (cilindros hidráulicos, eixos, blocos e conjuntos usinados).
 
-### Estado Atual (Baseline `V1.0-estável`)
-- **Frontend monolítico em memória + `localStorage`**: todo o estado operacional (`produtos`, `ordens`, `ordensServico`, `roteiros`, `boms`, `centros`, `inspecoes`, `materiais`, `auditLog`, `operadores`, `apontamentos`, `paradas`) e as regras críticas residem em `src/App.tsx`, persistidos sob a chave `fabrica_pro_dados_v61` via `src/utils/storage.ts`.
-- **Módulos operacionais prontos no cliente**:
-  - **Chão de Fábrica (MES)**: `TerminalOperadorView`, `PainelAndonView` (com Modo TV) e `ConsultaOPView` (rastreabilidade, CSV e ficha de fabricação imprimível).
-  - **PCP & Planejamento**: `DashboardView` (OEE e resumo), `KanbanView`, `ProducaoView` e `OrdensServicoView`.
-  - **Engenharia, Qualidade & Almoxarifado**: `RoteiroView`, `BomView` (conversão `mm → metros` para barras/tubos), `WorkcentersView`, `ProdutosView`, `QualidadeView`, `EstoqueView` (reserva e backflush) e `HistoricoView`.
-  - **Administração Local**: `ConfigView` (troca simulada de perfil, backup/restauração JSON e exportação PDF via `jsPDF`).
-
-### Limitação Crítica do Modelo Atual
-Por operar exclusivamente no navegador (`localStorage`), o estado não é compartilhado entre computadores do PCP, almoxarifado, terminais de chão de fábrica e TVs do Painel Andon. A ausência de um servidor transacional impede controle de concorrência real (ex.: dois terminais apontando a mesma máquina ou reservando o mesmo metro de barra simultaneamente) e autenticação segura.
+### Baseline Atual (Fases 1, 2 e 3 Concluídas)
+- **Arquitetura Cliente-Servidor LAN On-Premise**:
+  - **Frontend**: React 19 + TypeScript + Vite 6 + Tailwind CSS v4, com regras puras isoladas em `src/domain/`, serviços HTTP/SSE em `src/services/` e gerenciamento de estado em `src/hooks/useFabricaStore.ts`.
+  - **Backend**: API REST em **Python / Flask** com banco relacional **SQLite** em modo **WAL (`PRAGMA journal_mode = WAL`, `PRAGMA foreign_keys = ON`)**, autenticação **JWT + RBAC** e atualizações em tempo real via **SSE (`/api/v1/stream/andon`)**.
+- **Módulos Operacionais Entregues**:
+  - **Chão de Fábrica (MES)**: `TerminalOperadorView` (Modo Kiosk, multi-máquina, fluxo contínuo, trava de teto, leitura QR por câmera `html5-qrcode` e leitor USB HID), `PainelAndonView` (Modo TV ao vivo via SSE + leitura QR) e `ConsultaOPView` (rastreabilidade, CSV e Ficha de Fabricação imprimível com QR por etapa).
+  - **PCP, Engenharia & Qualidade**: `DashboardView` (OEE global), `KanbanView`, `ProducaoView`, `OrdensServicoView`, `RoteiroView`, `BomView` (conversão `mm → metros`), `WorkcentersView`, `ProdutosView`, `QualidadeView`, `EstoqueView` (reserva atômica + backflush + entrada em acabados), `HistoricoView` e `ConfigView`.
 
 ---
 
-## 2. Objetivo da Transição para On-Premise (`Flask` + `SQLite`)
+## 2. Diagnóstico de Evolução e Correções Estruturais Mapeadas
 
-Migrar o Sistema Fábrica PRO para uma arquitetura **Cliente-Servidor On-Premise** executada na rede local (LAN) da fábrica, mantendo a agilidade de operação em desktop, tablet e Kiosk/TV sem dependência de internet externa:
+Durante a validação operacional do baseline atual (Fases 1–3) e análise comparativa com padrões industriais (SAP PP, Siemens Opcenter, TOTVS Protheus, Odoo, Nomus), foram identificados **5 ajustes estruturais prioritários** e **6 evoluções funcionais** que precisam ser incorporados **antes** de avançar para o APS e Custo Real:
 
-1. **Fonte única de verdade (Single Source of Truth)**: substituir o `localStorage` por banco relacional **SQLite** em modo **WAL (`Write-Ahead Logging`)** servido por API REST em **Python / Flask**.
-2. **Integridade transacional e concorrência**: garantir atomicidade ACID em reservas de material, backflush de estoque, trava de máquina exclusiva e baixa de saldo residual entre etapas.
-3. **Segurança e Auditoria Real**: substituir a simulação de perfis de `ConfigView` por autenticação **JWT**, controle de acesso por papel (**RBAC**) e login rápido por matrícula/crachá no chão de fábrica.
-4. **Visibilidade em tempo real na fábrica**: manter o **Painel Andon (Modo TV)** e o **Dashboard** sincronizados entre múltiplos terminais conectados à rede interna.
-5. **Desacoplamento do Frontend**: extrair regras de negócio e chamadas de persistência de `src/App.tsx` para uma camada dedicada de serviços (`src/services/`) e hooks/estados assíncronos.
+1. **Erro estrutural de OP Única Achatada → BOM Multinível com OPs Dependentes**:
+   - *Problema atual*: ao gerar uma OP de um produto composto (ex.: Cilindro Hidráulico), `gerarEtapasDaOp` e `registrar_etapas_roteiro_para_op` achatam todos os componentes (Haste, Camisa, Êmbolo, Montagem) em uma fila linear única (`10, 20, 30...`). Como a trava sequencial exige o início da etapa anterior, peças independentes (ex.: Camisa esperando a Haste) ficam bloqueadas em paralelo, refugo de uma peça contamina o teto da outra e toda a matéria-prima é baixada de uma só vez na Etapa 10.
+   - *Correção*: separar **Matéria-Prima/Insumo**, **Item Fabricado (Semiacabado)** e **Produto Acabado**, permitindo BoM e Roteiro independentes por item e explosão automática de **OPs Dependentes (OP Pai de Montagem → OPs Filhas por componente fabricado)**, com QR individual por OP filha e liberação inteligente da montagem.
+2. **Capacidade de Postos de Trabalho em `peças/dia` → `horas/dia` com cálculo por peça**:
+   - *Problema atual*: máquinas exibem capacidade fixa em `peças/dia` (ex.: `45 peças/dia`), o que não representa a realidade da usinagem com tempos de ciclo variáveis.
+   - *Correção*: cadastrar capacidade base em **`horas/dia`** (`capacidadeHorasDia`, considerando turnos) e calcular dinamicamente `peças/dia` com base no tempo de ciclo da operação/OP ativa ou de uma peça selecionada em simulador no card da máquina.
+3. **Kanban simplificado com `+15%` legado e `%` solto**:
+   - *Problema atual*: cartões exibem botão legado `+15%` e percentual global sem visibilidade real por operação.
+   - *Correção*: exibir contagem real em **peças produzidas / meta / saldo / refugo por operação**, prazo/atraso, status de estoque e progresso das OPs filhas, removendo o `+15%`.
+4. **Geração de QR Codes exposta no Terminal do Operador**:
+   - *Correção*: restringir a geração/impressão em lote de **Crachás QR**, **Etiquetas de Máquinas/Andon** e **Etiquetas de OP** à área exclusiva do **Administrador/PCP**, deixando o terminal do chão de fábrica apenas para leitura (`Bipar`).
+5. **Layout da Ficha de Fabricação da OP em telas estreitas/mobile**:
+   - *Correção*: corrigir o vazamento horizontal da coluna direita (*Data / Hora*) na tabela *Roteiro de Operações* da `ConsultaOPView`.
 
 ---
 
-## 3. As 5 Fases de Desenvolvimento
+## 3. Roadmap Oficial de Desenvolvimento (8 Fases)
 
-| Fase | Nome | Escopo Técnico | Entregáveis Principais | Critério de Conclusão |
+| Fase | Nome | Status | Escopo Técnico e Entregáveis Principais | Critério de Conclusão |
 | :--- | :--- | :--- | :--- | :--- |
-| **Fase 1** | **Refatoração Frontend & Camada de Serviços** | Desacoplar `src/App.tsx` sem alterar regras de negócio. Extrair funções puras de domínio (cálculo BoM, validação MES, OEE) e criar interfaces assíncronas em `src/services/`. Manter adaptador `localStorage` como fallback temporário. | `src/services/*`, `src/domain/*`, hooks de estado com `loading`/`error`, `App.tsx` enxuto. | 100% das telas operando via `services/` assíncronos com comportamento idêntico à `V1.0-estável`. |
-| **Fase 2** | **Backend On-Premise (`Flask` + `SQLite` + `JWT`)** | Construir API REST em Flask com SQLite (`PRAGMA journal_mode=WAL`, chaves estrangeiras ativadas), migrações de schema, autenticação JWT + RBAC, login rápido por matrícula para operadores e sincronização do frontend com a API. | `/backend` (Flask app, models, blueprints REST, schema SQLite, seed inicial equivalente a `initialData.ts`), sincronização multi-terminal do Andon. | Múltiplos navegadores na mesma LAN compartilhando OPs, estoque, apontamentos e paradas sem conflito. |
-| **Fase 3** | **Leitor de Código de Barras / QR Code (MES)** | Adicionar geração de etiquetas/QR Code na Ficha de OP (`ConsultaOPView`) e crachás/máquinas, e criar fluxo de leitura por câmera (`html5-qrcode`) ou leitor USB HID (emulação de teclado) no `TerminalOperadorView` e `PainelAndonView`. | Leitura direta para OP, etapa, máquina, operador, início, fechamento de apontamento e acionamento/retomada de parada. | Operador consegue iniciar/fechar produção e registrar parada bipando códigos sem digitação manual. |
-| **Fase 4** | **Linha do Tempo & Carga de Máquinas (APS)** | Calcular ocupação planejada vs. capacidade diária (`CentroTrabalho.capacidade`) a partir dos roteiros (`tempoCicloMinutos × saldoResidual`) e disponibilizar linha do tempo visual / Gantt por máquina, detectando gargalos e conflitos de entrega. | Nova view `CargaMaquinasView` (timeline por centro de trabalho, fila de OPs por máquina, taxa de ocupação %). | PCP visualiza sobrecarga por máquina e datas previstas antes de liberar novas OPs. |
-| **Fase 5** | **Apuração de Custo Real da OP** | Adicionar custo unitário/metro aos materiais (`MaterialEstoque`), custo hora/máquina aos centros (`CentroTrabalho`) e custo hora aos operadores/turnos. Consolidar custo previsto (BoM + Roteiro) vs. custo real (tempo cronometrado nos apontamentos + backflush + refugo + horas paradas). | Relatório de rentabilidade por OP em `ConsultaOPView` e indicadores de custo no `DashboardView` (com exportação PDF/CSV). | Cada OP concluída exibe custo real de MP, insumos, mão de obra/máquina, perda por refugo e desvio vs. orçado. |
+| **Fase 1** | **Refatoração Frontend & Camada de Serviços** | ✅ Concluída | Extração de `src/domain/*`, `src/services/*`, `src/hooks/*` e desacoplamento de `src/App.tsx`. | 100% das telas operando via serviços assíncronos e domínio puro testado. |
+| **Fase 2** | **Backend On-Premise (`Flask + SQLite + JWT`)** | ✅ Concluída | API REST em `/backend`, SQLite WAL + FK, `BEGIN IMMEDIATE`, JWT + RBAC, SSE em tempo real e migração completa do cliente. | Múltiplos navegadores na LAN compartilhando estado fabril sem conflito. |
+| **Fase 3** | **Leitor QR Code / Código de Barras & Kiosk** | ✅ Concluída | Câmera (`html5-qrcode`) + leitor USB HID, QR em OPs/etapas/máquinas/crachás e Modo Kiosk no terminal. | Operador inicia/fecha produção e aciona paradas bipando códigos QR. |
+| **Fase 4** | **Correções Estruturais & BOM Multinível** | 🗓️ Próxima | Classificação de itens (`Matéria-Prima`, `Semiacabado`, `Acabado`), **BOM Multinível + OPs Dependentes (Pai/Filhas)** com liberação configurável (Estrita ou por Jogo Completo), capacidade em **`horas/dia`** com cálculo dinâmico por peça, **Kanban em peças por operação**, **Central de QR no Admin** e correção responsiva da Ficha da OP. | OPs filhas rodam em paralelo sem bloqueio cruzado; montagem respeita saldo de peças filhas; máquinas calculam capacidade real em horas/dia. |
+| **Fase 5** | **Chão de Fábrica Completo, Desenhos & Governança de Turno** | 🗓️ Planejada | Anexo e visualizador de **Desenho Técnico (PDF/Imagem)** por Produto/OP no Terminal do Operador; **Banner vermelho fixo de Andon** no topo; comentário obrigatório em paradas `>= X min`; **Fechamento automático de fim de turno** + **Fila de Validação do Supervisor**; visão em tabela nos Roteiros e **Manual interativo** por perfil. | Operador consulta desenho técnico na tela da máquina; fim de turno fecha apontamentos esquecidos para validação do supervisor. |
+| **Fase 6** | **Relatórios Gerenciais, Histórico Global & Saúde do Sistema** | 🗓️ Planejada | **Relatórios** (**OEE por Máquina D×P×Q**, **Pareto de Paradas**, **Aging de OPs**, **Produtividade por Operador**) com exportação CSV/Excel/PDF; **Histórico Global de Apontamentos** paginado/filtrável; **Painel de Saúde do Sistema** (tamanho `.db`, backups automáticos e retenção, alerta > 24h), parâmetros configuráveis na UI e reset/bloqueio de senhas no Admin. | Supervisão acompanha Pareto 80/20, OEE real por máquina e saúde/backups automáticos do servidor. |
+| **Fase 7** | **Linha do Tempo & Carga de Máquinas (APS)** | 🗓️ Planejada | Cruzamento entre horas programadas das OPs (incluindo OPs filhas) e `capacidadeHorasDia` das máquinas, com linha do tempo/Gantt por posto (`CargaMaquinasView`) e detecção de gargalos (> 100% de ocupação). | PCP visualiza sobrecarga por máquina e datas previstas antes de liberar novas OPs. |
+| **Fase 8** | **Apuração de Custo Real da OP** | 🗓️ Planejada | Custo unitário/metro nos materiais, custo hora/máquina e custo hora/operador. Consolidação previsto vs. real por OP Filha com *roll-up* automático de custo para a OP Pai de Produto Acabado e relatórios em `ConsultaOPView` / `DashboardView`. | Cada OP concluída exibe custo real de MP, insumos, máquina/mão de obra, perda por refugo e desvio vs. orçado. |

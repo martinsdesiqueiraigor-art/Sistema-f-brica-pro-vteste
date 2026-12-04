@@ -22,6 +22,11 @@ import {
   AlertCircle,
   BookOpen,
   Sparkles,
+  QrCode,
+  ScanLine,
+  Maximize2,
+  Minimize2,
+  BadgeCheck,
 } from 'lucide-react';
 import {
   OrdemProducao,
@@ -35,7 +40,11 @@ import {
   formatarDuracaoHMS,
   getEtapaBloqueioStatus as calcularBloqueioEtapa,
   getLimiteMaximoApontamento as calcularLimiteApontamento,
+  parseScanCode,
 } from '../domain';
+import { useBarcodeHidScanner } from '../hooks';
+import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
+import { QrLabelsModal } from './modals/QrLabelsModal';
 
 const MOTIVOS_REFUGO_PADRAO = [
   'Dimensão fora da tolerância',
@@ -83,6 +92,16 @@ export const TerminalOperadorView: React.FC<Props> = ({
   // Guia de regras expansível
   const [mostrarRegras, setMostrarRegras] = useState(false);
 
+  // Fase 3: Modo Kiosk & Leitor QR/Barras (Câmera + USB HID)
+  const [modoKiosk, setModoKiosk] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [crachasOpen, setCrachasOpen] = useState(false);
+  const [scannerInputText, setScannerInputText] = useState('');
+  const [scanFeedback, setScanFeedback] = useState<{
+    mensagem: string;
+    tipo: 'success' | 'warning' | 'error';
+  } | null>(null);
+
   // Estado do modal/card de fechamento de apontamento
   const [apontamentoParaFechar, setApontamentoParaFechar] = useState<ApontamentoMES | null>(null);
   const [qtdBoasInput, setQtdBoasInput] = useState<number>(0);
@@ -108,6 +127,12 @@ export const TerminalOperadorView: React.FC<Props> = ({
     }, 5000);
     return () => clearTimeout(timer);
   }, [etapaRecemConcluida]);
+
+  useEffect(() => {
+    if (!scanFeedback) return;
+    const t = setTimeout(() => setScanFeedback(null), 5000);
+    return () => clearTimeout(t);
+  }, [scanFeedback]);
 
   // Estado do formulário de parada de máquina
   const [paradaMaquinaCodigo, setParadaMaquinaCodigo] = useState<string>('');
@@ -282,8 +307,227 @@ export const TerminalOperadorView: React.FC<Props> = ({
     }
   };
 
+  const toggleModoKiosk = () => {
+    const next = !modoKiosk;
+    setModoKiosk(next);
+    try {
+      if (next && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+        void document.documentElement.requestFullscreen().catch(() => {});
+      } else if (!next && document.fullscreenElement && document.exitFullscreen) {
+        void document.exitFullscreen().catch(() => {});
+      }
+    } catch {
+      // ambientes iframe podem restringir Fullscreen API nativa; layout Kiosk CSS segue ativo
+    }
+  };
+
+  const handleCodigoLido = (rawCode: string) => {
+    const parsed = parseScanCode(rawCode, { ordens, centros, operadores });
+    setErroInicio(null);
+
+    if (parsed.kind === 'operador') {
+      const opUser = operadores.find(
+        (o) => o.matricula.toUpperCase() === parsed.matricula.toUpperCase() && o.ativo !== false
+      );
+      if (!opUser) {
+        setScanFeedback({
+          mensagem: `Crachá #${parsed.matricula} não encontrado entre operadores ativos.`,
+          tipo: 'error',
+        });
+        return;
+      }
+      onMudarOperador(opUser);
+      setScanFeedback({
+        mensagem: `Operador alterado via crachá: ${opUser.nome} (#${opUser.matricula} · ${opUser.turno}).`,
+        tipo: 'success',
+      });
+      return;
+    }
+
+    if (parsed.kind === 'parada_maquina') {
+      const maq = centros.find((c) => c.codigo === parsed.codigoMaquina);
+      if (!maq) {
+        setScanFeedback({
+          mensagem: `Máquina "${parsed.codigoMaquina}" não localizada.`,
+          tipo: 'error',
+        });
+        return;
+      }
+      setParadaMaquinaCodigo(maq.codigo);
+      setScanFeedback({
+        mensagem: `Máquina ${maq.codigo} selecionada no painel Andon de Parada.`,
+        tipo: 'warning',
+      });
+      return;
+    }
+
+    if (parsed.kind === 'etapa') {
+      const opObj = ordens.find((o) => o.id === parsed.opId);
+      if (!opObj) {
+        setScanFeedback({ mensagem: `OP "${parsed.opId}" não encontrada.`, tipo: 'error' });
+        return;
+      }
+      const apAtivoEtapa = atividadesAtivas.find(
+        (a) => a.numOp === opObj.id && a.numeroEtapa === parsed.numeroEtapa
+      );
+      if (apAtivoEtapa) {
+        abrirModalFechar(apAtivoEtapa);
+        setScanFeedback({
+          mensagem: `Abrindo fechamento da ${opObj.id} · Etapa ${parsed.numeroEtapa}.`,
+          tipo: 'success',
+        });
+        return;
+      }
+      const etObj = opObj.etapas?.find((e) => e.numeroEtapa === parsed.numeroEtapa);
+      if (!etObj) {
+        setScanFeedback({
+          mensagem: `Etapa ${parsed.numeroEtapa} não localizada na ${opObj.id}.`,
+          tipo: 'error',
+        });
+        return;
+      }
+      if (etObj.statusExecucao === 'Concluída' || etObj.saldoResidual <= 0) {
+        setScanFeedback({
+          mensagem: `${opObj.id} · Etapa ${etObj.numeroEtapa} já está 100% concluída.`,
+          tipo: 'warning',
+        });
+        return;
+      }
+      const bloq = getEtapaBloqueioStatus(opObj, etObj);
+      setOpSelecionada(opObj.id);
+      setEtapaSelecionada(etObj.numeroEtapa);
+      setMaquinaSelecionada(etObj.codigoMaquinaPadrao);
+      if (bloq.bloqueada) {
+        setErroInicio(`Etapa Bloqueada: ${bloq.motivo}.`);
+        setScanFeedback({
+          mensagem: `${opObj.id} · Etapa ${etObj.numeroEtapa} selecionada, porém bloqueada (${bloq.motivo}).`,
+          tipo: 'warning',
+        });
+      } else {
+        setScanFeedback({
+          mensagem: `${opObj.id} · Etapa ${etObj.numeroEtapa} (${etObj.codigoMaquinaPadrao}) pronta para iniciar.`,
+          tipo: 'success',
+        });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'op') {
+      const opObj = ordens.find((o) => o.id === parsed.opId);
+      if (!opObj) {
+        setScanFeedback({ mensagem: `OP "${parsed.opId}" não encontrada.`, tipo: 'error' });
+        return;
+      }
+      if (opObj.status === 'concluido') {
+        setScanFeedback({ mensagem: `OP ${opObj.id} já está concluída.`, tipo: 'warning' });
+        return;
+      }
+      const proxEtapa = opObj.etapas?.find((e) => {
+        if (e.saldoResidual <= 0 || e.statusExecucao === 'Concluída') return false;
+        return !getEtapaBloqueioStatus(opObj, e).bloqueada;
+      });
+      setOpSelecionada(opObj.id);
+      if (proxEtapa) {
+        setEtapaSelecionada(proxEtapa.numeroEtapa);
+        setMaquinaSelecionada(proxEtapa.codigoMaquinaPadrao);
+        setScanFeedback({
+          mensagem: `${opObj.id} selecionada — próxima etapa liberada: Etapa ${proxEtapa.numeroEtapa} (${proxEtapa.codigoMaquinaPadrao}).`,
+          tipo: 'success',
+        });
+      } else {
+        setEtapaSelecionada('');
+        setScanFeedback({
+          mensagem: `${opObj.id} selecionada. Escolha uma etapa disponível.`,
+          tipo: 'warning',
+        });
+      }
+      return;
+    }
+
+    if (parsed.kind === 'maquina') {
+      const maq = centros.find((c) => c.codigo === parsed.codigoMaquina);
+      if (!maq) {
+        setScanFeedback({
+          mensagem: `Máquina "${parsed.codigoMaquina}" não cadastrada.`,
+          tipo: 'error',
+        });
+        return;
+      }
+      const apMeu = atividadesAtivas.find((a) => a.codigoMaquina === maq.codigo);
+      if (apMeu) {
+        abrirModalFechar(apMeu);
+        setScanFeedback({
+          mensagem: `Máquina ${maq.codigo} em operação — abrindo fechamento da ${apMeu.numOp}.`,
+          tipo: 'success',
+        });
+        return;
+      }
+      const parada = paradasAtivas.find((p) => p.codigoMaquina === maq.codigo);
+      if (parada) {
+        setScanFeedback({
+          mensagem: `Máquina ${maq.codigo} está PARADA (${parada.motivo}). Retome antes de apontar.`,
+          tipo: 'error',
+        });
+        return;
+      }
+      const ocupadaPorOutro = apontamentos.find(
+        (a) => a.codigoMaquina === maq.codigo && a.status === 'Ativo'
+      );
+      if (ocupadaPorOutro) {
+        setScanFeedback({
+          mensagem: `Máquina ${maq.codigo} ocupada por ${ocupadaPorOutro.operadorNome} (${ocupadaPorOutro.numOp}).`,
+          tipo: 'warning',
+        });
+        return;
+      }
+
+      setMaquinaSelecionada(maq.codigo);
+      if (!opSelecionada) {
+        for (const opCand of opsDisponiveis) {
+          const etCand = opCand.etapas?.find(
+            (et) =>
+              et.codigoMaquinaPadrao === maq.codigo &&
+              et.saldoResidual > 0 &&
+              et.statusExecucao !== 'Concluída' &&
+              !getEtapaBloqueioStatus(opCand, et).bloqueada
+          );
+          if (etCand) {
+            setOpSelecionada(opCand.id);
+            setEtapaSelecionada(etCand.numeroEtapa);
+            setScanFeedback({
+              mensagem: `Posto ${maq.codigo} selecionado com ${opCand.id} · Etapa ${etCand.numeroEtapa}.`,
+              tipo: 'success',
+            });
+            return;
+          }
+        }
+      }
+      setScanFeedback({
+        mensagem: `Máquina ${maq.codigo} (${maq.nome}) selecionada.`,
+        tipo: 'success',
+      });
+      return;
+    }
+
+    setScanFeedback({
+      mensagem: `Código "${rawCode}" não reconhecido (use OP-001, FPRO:ETAPA:OP-001:10, SR-01 ou matrícula).`,
+      tipo: 'warning',
+    });
+  };
+
+  useBarcodeHidScanner({
+    enabled: !apontamentoParaFechar && !scannerOpen && !crachasOpen,
+    onScan: handleCodigoLido,
+  });
+
   return (
-    <div className="space-y-6">
+    <div
+      className={
+        modoKiosk
+          ? 'fixed inset-0 z-50 bg-slate-100 dark:bg-slate-950 p-4 sm:p-6 overflow-y-auto space-y-5'
+          : 'space-y-6'
+      }
+    >
       {/* Topo do Terminal: Operador Ativo e Quick Switch */}
       <div className="bg-slate-900 text-white rounded-2xl p-5 shadow-xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
@@ -305,17 +549,16 @@ export const TerminalOperadorView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Troca Rápida de Operador */}
-        <div className="flex items-center gap-2.5 bg-slate-950/70 p-2 rounded-xl border border-slate-800">
+        {/* Troca Rápida de Operador + Crachás QR + Kiosk */}
+        <div className="flex flex-wrap items-center gap-2 bg-slate-950/70 p-2 rounded-xl border border-slate-800">
           <User className="w-4 h-4 text-slate-400 ml-1" />
-          <span className="text-xs text-slate-400 font-medium">Trocar:</span>
           <select
             value={operadorAtivo.matricula}
             onChange={(e) => {
               const op = operadores.find((o) => o.matricula === e.target.value);
               if (op) onMudarOperador(op);
             }}
-            className="bg-slate-800 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-700 outline-none focus:border-amber-500"
+            className="bg-slate-800 text-white text-xs font-semibold px-2.5 py-2 rounded-lg border border-slate-700 outline-none focus:border-amber-500 min-h-[40px]"
           >
             {operadores.map((op) => (
               <option key={op.matricula} value={op.matricula}>
@@ -326,19 +569,112 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
           <button
             type="button"
+            onClick={() => setCrachasOpen(true)}
+            className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap"
+            title="Imprimir crachás QR de operadores"
+          >
+            <BadgeCheck className="w-4 h-4 text-amber-400" />
+            <span>Crachás QR</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setMostrarRegras(!mostrarRegras)}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ml-1 ${
+            className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap ${
               mostrarRegras
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
                 : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border border-slate-700'
             }`}
             title="Ver regras de validação do chão de fábrica"
           >
-            <ShieldCheck className="w-3.5 h-3.5" />
+            <ShieldCheck className="w-4 h-4" />
             <span>Regras MES</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleModoKiosk}
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap ${
+              modoKiosk
+                ? 'bg-amber-600 hover:bg-amber-500 text-white shadow-md'
+                : 'bg-emerald-600 hover:bg-emerald-500 text-white'
+            }`}
+            title={modoKiosk ? 'Voltar ao painel padrão' : 'Abrir Terminal em Tela Cheia (Tablet / Kiosk)'}
+          >
+            {modoKiosk ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            <span>{modoKiosk ? 'Sair do Kiosk' : 'Modo Kiosk'}</span>
           </button>
         </div>
       </div>
+
+      {/* Barra de Leitura Rápida: USB HID + Câmera QR */}
+      <div className="bg-white dark:bg-slate-900 rounded-xl p-3.5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row items-stretch md:items-center gap-3">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!scannerInputText.trim()) return;
+            handleCodigoLido(scannerInputText);
+            setScannerInputText('');
+          }}
+          className="flex-1 flex items-center gap-2"
+        >
+          <div className="relative flex-1">
+            <ScanLine className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-amber-500 pointer-events-none" />
+            <input
+              type="text"
+              data-scanner-input="true"
+              value={scannerInputText}
+              onChange={(e) => setScannerInputText(e.target.value)}
+              placeholder="Bipe crachá, OP (OP-001), Etapa ou Máquina (SR-01) e pressione Enter..."
+              className="w-full pl-9 pr-3 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500"
+            />
+          </div>
+          <button
+            type="submit"
+            className="px-4 py-2.5 min-h-[42px] rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+          >
+            Aplicar
+          </button>
+        </form>
+
+        <div className="flex items-center justify-between md:justify-end gap-2.5">
+          <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium whitespace-nowrap">
+            Leitor USB HID ativo
+          </span>
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="px-4 py-2.5 min-h-[42px] rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <QrCode className="w-4 h-4" />
+            <span>Ler QR (Câmera)</span>
+          </button>
+        </div>
+      </div>
+
+      {scanFeedback && (
+        <div
+          className={`p-3 rounded-xl border text-xs font-semibold flex items-center justify-between gap-2 ${
+            scanFeedback.tipo === 'success'
+              ? 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200'
+              : scanFeedback.tipo === 'warning'
+              ? 'bg-amber-50 dark:bg-amber-950/40 border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200'
+              : 'bg-red-50 dark:bg-red-950/40 border-red-300 dark:border-red-800 text-red-800 dark:text-red-200'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <QrCode className="w-4 h-4 shrink-0" />
+            <span>{scanFeedback.mensagem}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setScanFeedback(null)}
+            className="text-xs opacity-75 hover:opacity-100 px-2 py-1 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       {/* Painel Expansível de Regras de Chão de Fábrica */}
       {mostrarRegras && (
@@ -428,7 +764,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <Timer className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-slate-800 dark:text-slate-100">{atividadesAtivas.length}</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">{atividadesAtivas.length}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Atividades Ativas</div>
           </div>
         </div>
@@ -438,7 +774,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <CheckCircle2 className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">{totalProduzidoHoje}</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400">{totalProduzidoHoje}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Peças Boas Hoje</div>
           </div>
         </div>
@@ -448,7 +784,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <ShieldAlert className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-red-600 dark:text-red-400">{totalRefugoHoje}</div>
+            <div className="text-2xl font-bold font-mono tabular-nums text-red-600 dark:text-red-400">{totalRefugoHoje}</div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Refugos Registrados</div>
           </div>
         </div>
@@ -458,7 +794,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <Flame className="w-5 h-5" />
           </div>
           <div>
-            <div className="text-2xl font-bold text-slate-800 dark:text-slate-100">
+            <div className="text-2xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
               {totalProduzidoHoje + totalRefugoHoje > 0
                 ? `${Math.round((totalProduzidoHoje / (totalProduzidoHoje + totalRefugoHoje)) * 100)}%`
                 : '100%'}
@@ -690,7 +1026,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   <button
                     type="submit"
                     disabled={estaDesabilitado}
-                    className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 mt-4 cursor-pointer"
+                    className="w-full min-h-[44px] py-3 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-2 mt-4 cursor-pointer"
                   >
                     <Play className="w-4 h-4 fill-current" />
                     <span>Iniciar Cronômetro de Produção</span>
@@ -779,7 +1115,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                         <button
                           type="button"
                           onClick={() => abrirModalFechar(ap)}
-                          className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                          className="min-h-[40px] px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
                         >
                           <Check className="w-3.5 h-3.5" />
                           <span>Fechar / Apontar Peças</span>
@@ -1372,7 +1708,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
               )}
 
               <form onSubmit={handleConfirmarFechamento} className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">
                       ✅ Peças Boas Aprovadas *
@@ -1383,9 +1719,25 @@ export const TerminalOperadorView: React.FC<Props> = ({
                       max={limite.maximo}
                       value={qtdBoasInput}
                       onChange={(e) => setQtdBoasInput(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-full text-base font-bold p-2.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 outline-none focus:ring-2 focus:ring-emerald-500 text-center"
+                      className="w-full text-base font-mono font-bold tabular-nums p-2.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 outline-none focus:ring-2 focus:ring-emerald-500 text-center"
                       required
                     />
+                    <div className="grid grid-cols-4 gap-1 mt-1.5">
+                      {[-5, -1, 1, 5].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          onClick={() =>
+                            setQtdBoasInput((v) =>
+                              Math.min(limite.maximo, Math.max(0, v + delta))
+                            )
+                          }
+                          className="min-h-[36px] rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-bold hover:bg-emerald-100 cursor-pointer"
+                        >
+                          {delta > 0 ? `+${delta}` : delta}
+                        </button>
+                      ))}
+                    </div>
                   </div>
 
                   <div>
@@ -1398,8 +1750,24 @@ export const TerminalOperadorView: React.FC<Props> = ({
                       max={limite.maximo}
                       value={refugoInput}
                       onChange={(e) => setRefugoInput(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-full text-base font-bold p-2.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 outline-none focus:ring-2 focus:ring-red-500 text-center"
+                      className="w-full text-base font-mono font-bold tabular-nums p-2.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 outline-none focus:ring-2 focus:ring-red-500 text-center"
                     />
+                    <div className="grid grid-cols-4 gap-1 mt-1.5">
+                      {[-5, -1, 1, 5].map((delta) => (
+                        <button
+                          key={delta}
+                          type="button"
+                          onClick={() =>
+                            setRefugoInput((v) =>
+                              Math.min(limite.maximo, Math.max(0, v + delta))
+                            )
+                          }
+                          className="min-h-[36px] rounded border border-red-200 dark:border-red-800 bg-red-50/70 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-mono font-bold hover:bg-red-100 cursor-pointer"
+                        >
+                          {delta > 0 ? `+${delta}` : delta}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1469,6 +1837,20 @@ export const TerminalOperadorView: React.FC<Props> = ({
           );
         })()}
       </AnimatePresence>
+      <BarcodeScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        titulo="Leitor QR / Código de Barras (MES)"
+        subtitulo="Leia crachá do operador, Ficha de OP, Etapa ou Máquina"
+        onDetected={handleCodigoLido}
+      />
+
+      <QrLabelsModal
+        isOpen={crachasOpen}
+        onClose={() => setCrachasOpen(false)}
+        modo="operadores"
+        operadores={operadores}
+      />
     </div>
   );
 };
