@@ -29,7 +29,8 @@ function buildSingleHtml() {
 
   const safeLauncher = `
     <script>
-      (function() {
+      // O launcher fica no <head>: espera o <body> existir antes de injetar o app.
+      function iniciarFabricaPro() {
         try {
           var b64 = "${b64}";
           var bin = atob(b64);
@@ -48,7 +49,12 @@ function buildSingleHtml() {
             '<p style="margin:0;font-size:14px;">' + (err && err.message ? err.message : String(err)) + '</p>' +
             '</div>';
         }
-      })();
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', iniciarFabricaPro);
+      } else {
+        iniciarFabricaPro();
+      }
     </script>
   `;
 
