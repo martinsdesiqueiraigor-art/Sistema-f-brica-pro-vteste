@@ -148,17 +148,33 @@ export const KanbanView: React.FC<Props> = ({
                       ordem.status !== 'concluido' &&
                       (ordem.previsaoEntrega || '') < hojeStr;
 
+                    const cardHighlight = atrasada
+                      ? 'border-red-400 dark:border-red-700 ring-2 ring-red-500/30 bg-gradient-to-b from-red-50/40 to-white dark:from-red-950/30 dark:to-slate-900 shadow-sm'
+                      : ordem.prioridade === 'urgente'
+                      ? 'border-amber-400 dark:border-amber-700 ring-2 ring-amber-500/25 bg-gradient-to-b from-amber-50/30 to-white dark:from-amber-950/20 dark:to-slate-900 shadow-sm'
+                      : ordem.status === 'producao'
+                      ? 'border-blue-400/80 dark:border-blue-700 ring-2 ring-blue-500/20 bg-gradient-to-b from-blue-50/25 to-white dark:from-blue-950/20 dark:to-slate-900 shadow-sm'
+                      : ordem.status === 'concluido'
+                      ? 'border-emerald-400/80 dark:border-emerald-700 ring-2 ring-emerald-500/20 bg-gradient-to-b from-emerald-50/25 to-white dark:from-emerald-950/20 dark:to-slate-900 shadow-xs'
+                      : 'border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 bg-white dark:bg-slate-900 shadow-xs';
+
                     return (
                       <div
                         key={ordem.id}
                         draggable
                         onDragStart={(e) => handleDragStart(e, ordem.id)}
-                        className="bg-white dark:bg-slate-900 rounded-lg p-3.5 shadow-xs border border-slate-200 dark:border-slate-800 hover:shadow-md transition-all cursor-grab active:cursor-grabbing space-y-2.5"
+                        className={`rounded-lg p-3.5 border transition-all cursor-grab active:cursor-grabbing space-y-2.5 hover:shadow-md ${cardHighlight}`}
                       >
                         {/* Identificação OP + Meta */}
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
+                              {ordem.status === 'producao' && (
+                                <span className="inline-block w-2 h-2 rounded-full bg-blue-500 animate-pulse shrink-0" title="Em produção ativa" />
+                              )}
+                              {atrasada && (
+                                <span className="inline-block w-2 h-2 rounded-full bg-red-500 shrink-0" title="Atrasada" />
+                              )}
                               <span className="text-[11px] font-mono font-extrabold text-amber-600 dark:text-amber-500 tabular-nums">
                                 {ordem.id}
                               </span>

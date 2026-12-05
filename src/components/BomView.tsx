@@ -1,9 +1,10 @@
 import React from 'react';
-import { Plus, Edit3, Trash2, Layers } from 'lucide-react';
-import { BoM } from '../types';
+import { Plus, Edit3, Trash2, Layers, CheckCircle2, AlertTriangle, PackageCheck } from 'lucide-react';
+import { BoM, MaterialEstoque } from '../types';
 
 interface Props {
   boms: BoM[];
+  materiais?: MaterialEstoque[];
   onAbrirNovaBom: () => void;
   onEditarBom: (bom: BoM) => void;
   onExcluirBom: (id: number) => void;
@@ -11,6 +12,7 @@ interface Props {
 
 export const BomView: React.FC<Props> = ({
   boms,
+  materiais = [],
   onAbrirNovaBom,
   onEditarBom,
   onExcluirBom,
@@ -43,20 +45,68 @@ export const BomView: React.FC<Props> = ({
             Nenhuma estrutura cadastrada.
           </div>
         ) : (
-          boms.map((bom) => (
-            <div
-              key={bom.id}
-              className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
-            >
-              <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-2">
-                  <span className="text-lg">🔩</span>
-                  <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{bom.nome}</h3>
+          boms.map((bom) => {
+            const coberturaEstoque = (() => {
+              if (!materiais.length || !bom.itens || bom.itens.length === 0) return null;
+              let maxUnidades = Infinity;
+              let itemGargalo = '';
+
+              for (const item of bom.itens) {
+                if (item.componenteProdutoId) continue;
+                const mat = materiais.find(
+                  (m) =>
+                    (item.materialId && m.id === item.materialId) ||
+                    m.nome.toLowerCase() === item.materialNome.toLowerCase()
+                );
+                if (!mat) {
+                  maxUnidades = 0;
+                  itemGargalo = item.materialNome;
+                  break;
+                }
+                const disp = Math.max(0, (mat.quantidade || 0) - (mat.reservado || 0));
+                const qtdPorUn = item.quantidadePorUnidade || 1;
+                const possiveis = Math.floor(disp / qtdPorUn);
+                if (possiveis < maxUnidades) {
+                  maxUnidades = possiveis;
+                  itemGargalo = item.materialNome;
+                }
+              }
+
+              if (maxUnidades === Infinity) return null;
+              return { maxUnidades, itemGargalo };
+            })();
+
+            return (
+              <div
+                key={bom.id}
+                className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 p-4 shadow-xs space-y-3"
+              >
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <span className="text-lg">🔩</span>
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{bom.nome}</h3>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                    {bom.itens && bom.itens.length > 0 ? bom.itens.length : bom.componentes.length} itens
+                  </span>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
-                  {bom.itens && bom.itens.length > 0 ? bom.itens.length : bom.componentes.length} itens
-                </span>
-              </div>
+
+                {coberturaEstoque && (
+                  <div className="flex items-center justify-between text-xs px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-800 font-mono">
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Estoque de Insumos:</span>
+                    {coberturaEstoque.maxUnidades > 0 ? (
+                      <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 text-[11px]">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Cobre até {coberturaEstoque.maxUnidades} lotes/un</span>
+                      </span>
+                    ) : (
+                      <span className="font-bold text-red-600 dark:text-red-400 flex items-center gap-1 text-[11px]">
+                        <AlertTriangle className="w-3.5 h-3.5" />
+                        <span>Falta estoque ({coberturaEstoque.itemGargalo})</span>
+                      </span>
+                    )}
+                  </div>
+                )}
 
               {/* Árvore de Componentes e Medidas */}
               <div className="py-2.5 px-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg font-mono text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
@@ -134,8 +184,9 @@ export const BomView: React.FC<Props> = ({
                   <span>Excluir</span>
                 </button>
               </div>
-            </div>
-          ))
+              </div>
+            );
+          })
         )}
       </div>
     </div>

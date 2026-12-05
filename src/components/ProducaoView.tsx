@@ -138,14 +138,35 @@ export const ProducaoView: React.FC<Props> = ({
               ordem.tipoOp === 'pai_montagem'
                 ? getLiberacaoMontagemStatus(ordem, ordens, apontamentos)
                 : null;
+            const hojeIso = new Date().toISOString().slice(0, 10);
+            const atrasada = Boolean(
+              ordem.previsaoEntrega &&
+              ordem.status !== 'concluido' &&
+              ordem.previsaoEntrega < hojeIso
+            );
+            const cardHighlight = atrasada
+              ? 'border-red-400 dark:border-red-700 ring-2 ring-red-500/30 bg-gradient-to-b from-red-50/40 to-white dark:from-red-950/30 dark:to-slate-900 shadow-sm'
+              : ordem.prioridade === 'urgente'
+              ? 'border-amber-400 dark:border-amber-700 ring-2 ring-amber-500/25 bg-gradient-to-b from-amber-50/30 to-white dark:from-amber-950/20 dark:to-slate-900 shadow-sm'
+              : ordem.status === 'producao'
+              ? 'border-blue-400/80 dark:border-blue-700 ring-2 ring-blue-500/20 bg-gradient-to-b from-blue-50/25 to-white dark:from-blue-950/20 dark:to-slate-900 shadow-sm'
+              : ordem.status === 'concluido'
+              ? 'border-emerald-400/80 dark:border-emerald-700 ring-2 ring-emerald-500/20 bg-gradient-to-b from-emerald-50/25 to-white dark:from-emerald-950/20 dark:to-slate-900 shadow-xs'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-xs hover:border-slate-300 dark:hover:border-slate-700';
 
             return (
             <div
               key={ordem.id}
-              className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs hover:border-slate-300 dark:hover:border-slate-700 transition-all space-y-3"
+              className={`p-4 rounded-xl border transition-all space-y-3 hover:shadow-md ${cardHighlight}`}
             >
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5 flex-wrap">
+                  {ordem.status === 'producao' && (
+                    <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse shrink-0" title="Em produção ativa" />
+                  )}
+                  {atrasada && (
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 shrink-0" title="OP atrasada" />
+                  )}
                   <span className="font-mono font-extrabold text-sm text-amber-600 dark:text-amber-500 tabular-nums">
                     {ordem.id}
                   </span>

@@ -15,7 +15,28 @@ interface Props {
   onAbrirGoogleDrive?: () => void;
   onNavegar: (pagina: string) => void;
   paradasAtivasCount?: number;
+  paginaAtiva?: string;
 }
+
+const PAGE_NAMES: Record<string, { cat: string; name: string }> = {
+  dashboard: { cat: 'Visão Geral', name: 'Dashboard Executivo' },
+  kanban: { cat: 'PCP', name: 'Kanban de OPs' },
+  producao: { cat: 'PCP', name: 'Ordens de Produção' },
+  ordens_servico: { cat: 'PCP', name: 'Ordens de Serviço' },
+  roteiro: { cat: 'PCP', name: 'Roteiros & Operações' },
+  produtos: { cat: 'Engenharia', name: 'Catálogo de Produtos' },
+  bom: { cat: 'Engenharia', name: 'Estruturas (BoM)' },
+  workcenters: { cat: 'Chão de Fábrica', name: 'Centros de Trabalho' },
+  terminal_operador: { cat: 'Chão de Fábrica', name: 'Terminal do Operador' },
+  qualidade: { cat: 'Qualidade', name: 'Inspeções & Andon' },
+  estoque: { cat: 'Almoxarifado', name: 'Estoque & Insumos' },
+  historico: { cat: 'Auditoria', name: 'Histórico & Logs' },
+  carga_maquinas: { cat: 'PCP (APS)', name: 'Carga & Agenda (APS)' },
+  desenhos: { cat: 'Engenharia', name: 'Desenhos Técnicos' },
+  config: { cat: 'Sistema', name: 'Configurações' },
+  saude: { cat: 'Sistema', name: 'Saúde & Diagnóstico' },
+  manual: { cat: 'Ajuda', name: 'Manual e Regras' },
+};
 
 export const Topbar: React.FC<Props> = ({
   usuario,
@@ -30,13 +51,16 @@ export const Topbar: React.FC<Props> = ({
   onAbrirGoogleDrive,
   onNavegar,
   paradasAtivasCount = 0,
+  paginaAtiva = 'dashboard',
 }) => {
+  const pageInfo = PAGE_NAMES[paginaAtiva] || { cat: 'Sistema', name: paginaAtiva };
+
   return (
     <header
       id="appTopbar"
       className="sticky top-0 z-40 w-full bg-slate-900 text-white shadow-md border-b border-slate-800 px-4 py-2.5 flex items-center justify-between gap-3"
     >
-      {/* Esquerda: Hamburger + Logo */}
+      {/* Esquerda: Hamburger + Logo + Breadcrumbs */}
       <div className="flex items-center gap-3">
         <button
           id="btnToggleSidebarMobile"
@@ -59,8 +83,14 @@ export const Topbar: React.FC<Props> = ({
             <span className="bg-amber-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-sm tracking-wider uppercase shadow-xs">
               PRO
             </span>
-            <span className="text-[11px] text-slate-400 font-mono hidden sm:inline">MES & PCP</span>
           </div>
+        </div>
+
+        {/* Breadcrumb Contextual */}
+        <div className="hidden xl:flex items-center gap-2 text-xs text-slate-400 pl-3 border-l border-slate-700 font-mono">
+          <span className="text-slate-500">{pageInfo.cat}</span>
+          <span>/</span>
+          <span className="text-slate-200 font-bold">{pageInfo.name}</span>
         </div>
 
         {/* Campo de Busca Rápida */}

@@ -103,6 +103,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const [modoKiosk, setModoKiosk] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerInputText, setScannerInputText] = useState('');
+  const scannerInputRef = React.useRef<HTMLInputElement>(null);
   const [scanFeedback, setScanFeedback] = useState<{
     mensagem: string;
     tipo: 'success' | 'warning' | 'error';
@@ -119,6 +120,20 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const [qtdBoasInput, setQtdBoasInput] = useState<number>(0);
   const [refugoInput, setRefugoInput] = useState<number>(0);
   const [motivoRefugoInput, setMotivoRefugoInput] = useState<string>('');
+
+  // Auto-foco inteligente no leitor de código de barras para chão de fábrica
+  useEffect(() => {
+    if (!apontamentoParaFechar && !scannerOpen && !paradaParaRetomar && !desenhoParaVisualizar) {
+      const timer = setTimeout(() => {
+        // Apenas foca se o foco não estiver em outro campo interativo de formulário
+        const activeTag = document.activeElement?.tagName?.toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'select' && activeTag !== 'textarea') {
+          scannerInputRef.current?.focus();
+        }
+      }, 100);
+      return () => clearTimeout(timer);
+    }
+  }, [modoKiosk, apontamentoParaFechar, scannerOpen, paradaParaRetomar, desenhoParaVisualizar]);
 
   // Feedback visual animado para etapa/apontamento recém-concluído
   const [etapaRecemConcluida, setEtapaRecemConcluida] = useState<{
@@ -271,16 +286,32 @@ export const TerminalOperadorView: React.FC<Props> = ({
       return;
     }
 
-    if (qtdBoasInput === 0 && refugoInput === 0) {
-      setErroFechamento('Informe ao menos 1 peça boa ou 1 refugo.');
-      return;
-    }
-
     const limite = getLimiteMaximoParaApontamento(apontamentoParaFechar);
-    const total = qtdBoasInput + refugoInput;
-    if (total > limite.maximo) {
+    const opObj = ordens.find((o) => o.id === apontamentoParaFechar.numOp);
+    const etapasArr = opObj?.etapas || [];
+    const idxEtapa = etapasArr.findIndex((e) => e.numeroEtapa === apontamentoParaFechar.numeroEtapa);
+    const boasJaConcluidasEtapa = apontamentos.filter(
+      (a) =>
+        a.numOp === apontamentoParaFechar.numOp &&
+        a.numeroEtapa === apontamentoParaFechar.numeroEtapa &&
+        a.status === 'Concluido' &&
+        a.validacaoStatus !== 'Rejeitado' &&
+        a.id !== apontamentoParaFechar.id
+    ).reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+
+    const maxBoasPermitidas = idxEtapa <= 0
+      ? Math.max(0, (opObj?.quantidade || 0) - boasJaConcluidasEtapa)
+      : limite.maximo;
+
+    const excedeuLimite = idxEtapa <= 0
+      ? qtdBoasInput > maxBoasPermitidas
+      : (qtdBoasInput + refugoInput) > limite.maximo;
+
+    if (excedeuLimite) {
       setErroFechamento(
-        `⛔ Regra MES Violada: Quantidade informada (${total}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}.`
+        idxEtapa <= 0
+          ? `⛔ Regra MES Violada: Peças boas informadas (${qtdBoasInput}) excedem o saldo restante da OP (${maxBoasPermitidas} peças).`
+          : `⛔ Regra MES Violada: Quantidade informada (${qtdBoasInput + refugoInput}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}.`
       );
       return;
     }
@@ -292,6 +323,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
     const opAtual = ordens.find((o) => o.id === apontamentoParaFechar.numOp);
     const etapaAtual = opAtual?.etapas?.find((et) => et.numeroEtapa === apontamentoParaFechar.numeroEtapa);
+    const total = qtdBoasInput + refugoInput;
     const novoSaldoEstimado = Math.max(0, (etapaAtual?.saldoResidual ?? 0) - total);
     const concluiuEtapa = novoSaldoEstimado === 0;
 
@@ -636,17 +668,18 @@ export const TerminalOperadorView: React.FC<Props> = ({
           <div className="relative flex-1">
             <ScanLine className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-amber-500 pointer-events-none" />
             <input
+              ref={scannerInputRef}
               type="text"
               data-scanner-input="true"
               value={scannerInputText}
               onChange={(e) => setScannerInputText(e.target.value)}
               placeholder="Bipe crachá, OP (OP-001), Etapa ou Máquina (SR-01) e pressione Enter..."
-              className="w-full pl-9 pr-3 py-2.5 min-h-[42px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full pl-9 pr-3 py-2.5 min-h-[46px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500 shadow-inner"
             />
           </div>
           <button
             type="submit"
-            className="px-4 py-2.5 min-h-[42px] rounded-lg bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0"
+            className="px-4 py-2.5 min-h-[46px] rounded-lg bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 dark:hover:bg-amber-500 text-white text-xs font-bold cursor-pointer whitespace-nowrap shrink-0 transition-all shadow-xs active:scale-95"
           >
             Aplicar
           </button>
@@ -1708,9 +1741,28 @@ export const TerminalOperadorView: React.FC<Props> = ({
         {apontamentoParaFechar && (() => {
           const limite = getLimiteMaximoParaApontamento(apontamentoParaFechar);
           const totalApontando = qtdBoasInput + refugoInput;
-          const excedeuLimite = totalApontando > limite.maximo;
+          const opObj = ordens.find((o) => o.id === apontamentoParaFechar.numOp);
+          const etapasArr = opObj?.etapas || [];
+          const idxEtapa = etapasArr.findIndex((e) => e.numeroEtapa === apontamentoParaFechar.numeroEtapa);
+          const boasJaConcluidasEtapa = apontamentos.filter(
+            (a) =>
+              a.numOp === apontamentoParaFechar.numOp &&
+              a.numeroEtapa === apontamentoParaFechar.numeroEtapa &&
+              a.status === 'Concluido' &&
+              a.validacaoStatus !== 'Rejeitado' &&
+              a.id !== apontamentoParaFechar.id
+          ).reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+
+          const maxBoasPermitidas = idxEtapa <= 0
+            ? Math.max(0, (opObj?.quantidade || 0) - boasJaConcluidasEtapa)
+            : limite.maximo;
+
+          const excedeuLimite = idxEtapa <= 0
+            ? qtdBoasInput > maxBoasPermitidas
+            : totalApontando > limite.maximo;
+
           const refugoSemMotivo = refugoInput > 0 && !motivoRefugoInput.trim();
-          const invalidoSemPecas = totalApontando <= 0;
+          const invalidoSemPecas = false; // Permitir apontar 0 peças se necessário
 
           return (
             <motion.div
@@ -1806,6 +1858,31 @@ export const TerminalOperadorView: React.FC<Props> = ({
               )}
 
               <form onSubmit={handleConfirmarFechamento} className="space-y-4">
+                {/* Botões de Ação Rápida em 1 Clique */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQtdBoasInput(limite.maximo);
+                      setRefugoInput(0);
+                    }}
+                    className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer active:scale-95 transition-all"
+                  >
+                    <Check className="w-4 h-4" />
+                    <span>Concluir 100% ({limite.maximo} un)</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQtdBoasInput(0);
+                      setRefugoInput(0);
+                    }}
+                    className="min-h-[44px] px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-semibold text-xs cursor-pointer active:scale-95"
+                  >
+                    Zerar
+                  </button>
+                </div>
+
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">
@@ -1817,10 +1894,10 @@ export const TerminalOperadorView: React.FC<Props> = ({
                       max={limite.maximo}
                       value={qtdBoasInput}
                       onChange={(e) => setQtdBoasInput(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-full text-base font-mono font-bold tabular-nums p-2.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 outline-none focus:ring-2 focus:ring-emerald-500 text-center"
+                      className="w-full text-lg font-mono font-bold tabular-nums min-h-[48px] p-2.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-800 text-emerald-600 dark:text-emerald-400 outline-none focus:ring-2 focus:ring-emerald-500 text-center"
                       required
                     />
-                    <div className="grid grid-cols-4 gap-1 mt-1.5">
+                    <div className="grid grid-cols-4 gap-1.5 mt-2">
                       {[-5, -1, 1, 5].map((delta) => (
                         <button
                           key={delta}
@@ -1830,7 +1907,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                               Math.min(limite.maximo, Math.max(0, v + delta))
                             )
                           }
-                          className="min-h-[36px] rounded border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-xs font-mono font-bold hover:bg-emerald-100 cursor-pointer"
+                          className="min-h-[46px] rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50/80 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 text-sm font-mono font-bold hover:bg-emerald-100 dark:hover:bg-emerald-900/60 active:scale-95 cursor-pointer transition-all shadow-xs flex items-center justify-center"
                         >
                           {delta > 0 ? `+${delta}` : delta}
                         </button>
@@ -1848,9 +1925,9 @@ export const TerminalOperadorView: React.FC<Props> = ({
                       max={limite.maximo}
                       value={refugoInput}
                       onChange={(e) => setRefugoInput(Math.max(0, parseInt(e.target.value) || 0))}
-                      className="w-full text-base font-mono font-bold tabular-nums p-2.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 outline-none focus:ring-2 focus:ring-red-500 text-center"
+                      className="w-full text-lg font-mono font-bold tabular-nums min-h-[48px] p-2.5 rounded-lg border border-red-300 dark:border-red-800 bg-white dark:bg-slate-800 text-red-600 dark:text-red-400 outline-none focus:ring-2 focus:ring-red-500 text-center"
                     />
-                    <div className="grid grid-cols-4 gap-1 mt-1.5">
+                    <div className="grid grid-cols-4 gap-1.5 mt-2">
                       {[-5, -1, 1, 5].map((delta) => (
                         <button
                           key={delta}
@@ -1860,7 +1937,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                               Math.min(limite.maximo, Math.max(0, v + delta))
                             )
                           }
-                          className="min-h-[36px] rounded border border-red-200 dark:border-red-800 bg-red-50/70 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-xs font-mono font-bold hover:bg-red-100 cursor-pointer"
+                          className="min-h-[46px] rounded-lg border border-red-300 dark:border-red-800 bg-red-50/80 dark:bg-red-950/40 text-red-700 dark:text-red-300 text-sm font-mono font-bold hover:bg-red-100 dark:hover:bg-red-900/60 active:scale-95 cursor-pointer transition-all shadow-xs flex items-center justify-center"
                         >
                           {delta > 0 ? `+${delta}` : delta}
                         </button>
@@ -1907,7 +1984,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                       placeholder="Selecione acima ou digite detalhadamente o motivo..."
                       value={motivoRefugoInput}
                       onChange={(e) => setMotivoRefugoInput(e.target.value)}
-                      className="w-full text-xs p-2 rounded-lg border border-red-300 dark:border-red-900 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 outline-none focus:ring-1 focus:ring-red-500"
+                      className="w-full text-xs p-2.5 rounded-lg border border-red-300 dark:border-red-900 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 outline-none focus:ring-1 focus:ring-red-500 min-h-[44px]"
                       required
                     />
                   </div>
@@ -1917,16 +1994,17 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setApontamentoParaFechar(null)}
-                    className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    className="min-h-[48px] flex-1 py-3 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer active:scale-95"
                   >
                     Cancelar
                   </button>
                   <button
                     type="submit"
                     disabled={isSubmitting || invalidoSemPecas || excedeuLimite || refugoSemMotivo}
-                    className="flex-1 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer"
+                    className="min-h-[48px] flex-1 py-3 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 disabled:cursor-not-allowed text-white text-xs font-bold shadow-md hover:shadow-lg transition-all cursor-pointer active:scale-95 flex items-center justify-center gap-2"
                   >
-                    {isSubmitting ? 'Salvando...' : 'Confirmar e Baixar Saldo'}
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{isSubmitting ? 'Salvando...' : 'Confirmar e Baixar Saldo'}</span>
                   </button>
                 </div>
               </form>

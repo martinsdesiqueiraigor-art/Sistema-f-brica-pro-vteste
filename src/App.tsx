@@ -209,6 +209,7 @@ export default function App() {
         onAbrirGoogleDrive={() => setGoogleDriveModalOpen(true)}
         onNavegar={setPaginaAtiva}
         paradasAtivasCount={paradasAtivasCount}
+        paginaAtiva={paginaAtiva}
       />
 
       {/* Banner Global Fixo de Alerta Andon */}
@@ -470,6 +471,7 @@ export default function App() {
             {paginaAtiva === 'bom' && (
               <BomView
                 boms={store.boms}
+                materiais={store.materiais}
                 onAbrirNovaBom={() => {
                   setBomParaEditar(null);
                   setModalNovaBomOpen(true);

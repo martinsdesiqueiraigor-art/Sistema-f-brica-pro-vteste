@@ -352,7 +352,7 @@ export const CargaMaquinasView: React.FC<Props> = ({
           </select>
         </div>
 
-        <div className="flex flex-col gap-1.5 text-xs text-slate-700 dark:text-slate-300">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 text-xs text-slate-700 dark:text-slate-300">
           <label className="inline-flex items-center gap-2 cursor-pointer select-none">
             <input
               type="checkbox"
@@ -362,15 +362,18 @@ export const CargaMaquinasView: React.FC<Props> = ({
             />
             <span>Turnos Sáb/Dom</span>
           </label>
-          <label className="inline-flex items-center gap-2 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              checked={somenteGargalos}
-              onChange={(e) => setSomenteGargalos(e.target.checked)}
-              className="rounded border-slate-300 dark:border-slate-700 accent-red-600"
-            />
-            <span>Somente gargalos (&gt;100%)</span>
-          </label>
+          <button
+            type="button"
+            onClick={() => setSomenteGargalos(!somenteGargalos)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+              somenteGargalos
+                ? 'bg-red-600 text-white shadow-xs'
+                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700'
+            }`}
+          >
+            <AlertTriangle className={`w-3.5 h-3.5 ${somenteGargalos ? 'text-white' : 'text-red-500'}`} />
+            <span>{somenteGargalos ? '🚨 Gargalos Ativos (>100%)' : 'Filtrar Gargalos (>100%)'}</span>
+          </button>
         </div>
       </div>
 
@@ -742,7 +745,7 @@ export const CargaMaquinasView: React.FC<Props> = ({
                         Etapa {b.numeroEtapa} ({b.descricaoEtapa})
                       </span>
                     </div>
-                    <div className="flex items-center gap-3 font-mono tabular-nums shrink-0">
+                    <div className="flex items-center gap-2 font-mono tabular-nums shrink-0">
                       {b.atrasada && (
                         <span className="text-[10px] font-bold text-red-600 dark:text-red-400">
                           FORA DO PRAZO
@@ -751,6 +754,49 @@ export const CargaMaquinasView: React.FC<Props> = ({
                       <span className="font-bold text-slate-900 dark:text-slate-100">
                         {b.horasAlocadas.toFixed(2)}h
                       </span>
+                      {podeReagendar && (() => {
+                        const opRef = ordens.find((o) => o.id === b.opId);
+                        if (!opRef) return null;
+                        const dataBaseRef = opRef.dataInicio || hojeIso;
+                        return (
+                          <div className="flex items-center gap-1 ml-2">
+                            <button
+                              type="button"
+                              title="Adiantar 1 dia (-1d)"
+                              onClick={() => {
+                                const d = new Date(dataBaseRef + 'T00:00:00');
+                                d.setDate(d.getDate() - 1);
+                                void onReagendarOrdem(b.opId, { dataInicio: d.toISOString().slice(0, 10) });
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 cursor-pointer active:scale-95"
+                            >
+                              -1d
+                            </button>
+                            <button
+                              type="button"
+                              title="Reagendar Início para Hoje"
+                              onClick={() => {
+                                void onReagendarOrdem(b.opId, { dataInicio: hojeIso });
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-[10px] font-bold text-amber-800 dark:text-amber-300 cursor-pointer active:scale-95"
+                            >
+                              Hoje
+                            </button>
+                            <button
+                              type="button"
+                              title="Postergar 1 dia (+1d)"
+                              onClick={() => {
+                                const d = new Date(dataBaseRef + 'T00:00:00');
+                                d.setDate(d.getDate() + 1);
+                                void onReagendarOrdem(b.opId, { dataInicio: d.toISOString().slice(0, 10) });
+                              }}
+                              className="px-1.5 py-0.5 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 cursor-pointer active:scale-95"
+                            >
+                              +1d
+                            </button>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ))}
@@ -900,16 +946,53 @@ export const CargaMaquinasView: React.FC<Props> = ({
 
                           {podeReagendar && (
                             <td className="py-2 px-3 text-right">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  isEditando ? setEditandoOpId(null) : iniciarEdicaoOp(op)
-                                }
-                                className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                <span>{isEditando ? 'Fechar' : 'Ajustar'}</span>
-                              </button>
+                              <div className="flex items-center justify-end gap-1">
+                                <button
+                                  type="button"
+                                  title="Adiantar 1 dia (-1d)"
+                                  onClick={() => {
+                                    const d = new Date(op.dataInicioPlanejada + 'T00:00:00');
+                                    d.setDate(d.getDate() - 1);
+                                    void onReagendarOrdem(op.opId, { dataInicio: d.toISOString().slice(0, 10) });
+                                  }}
+                                  className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 cursor-pointer active:scale-95"
+                                >
+                                  -1d
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Reagendar Início para Hoje"
+                                  onClick={() => {
+                                    void onReagendarOrdem(op.opId, { dataInicio: hojeIso });
+                                  }}
+                                  className="px-1.5 py-1 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 text-[10px] font-bold text-amber-800 dark:text-amber-300 cursor-pointer active:scale-95"
+                                >
+                                  Hoje
+                                </button>
+                                <button
+                                  type="button"
+                                  title="Postergar 1 dia (+1d)"
+                                  onClick={() => {
+                                    const d = new Date(op.dataInicioPlanejada + 'T00:00:00');
+                                    d.setDate(d.getDate() + 1);
+                                    void onReagendarOrdem(op.opId, { dataInicio: d.toISOString().slice(0, 10) });
+                                  }}
+                                  className="px-1.5 py-1 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-[10px] font-mono font-bold text-slate-700 dark:text-slate-300 cursor-pointer active:scale-95"
+                                >
+                                  +1d
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    isEditando ? setEditandoOpId(null) : iniciarEdicaoOp(op)
+                                  }
+                                  title="Ajuste detalhado de início, entrega e prioridade"
+                                  className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-semibold text-slate-700 dark:text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                  <span>{isEditando ? 'Fechar' : 'Ajustar'}</span>
+                                </button>
+                              </div>
                             </td>
                           )}
                         </tr>

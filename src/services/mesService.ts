@@ -594,19 +594,46 @@ export const mesService = {
           };
         }
       }
-      const limite = getLimiteMaximoApontamento(ap, state.ordens, state.apontamentos);
-      if (totalAgora > limite.maximo) {
-        return {
-          ok: false,
-          data: state,
-          notifications: [
-            {
-              mensagem: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
-              tipo: 'error',
-            },
-          ],
-          errorCode: 'MES_TETO_EXCEDIDO',
-        };
+      if (etapaIndex <= 0) {
+        const boasJaConcluidas = state.apontamentos
+          .filter(
+            (a) =>
+              a.numOp === ap.numOp &&
+              a.numeroEtapa === ap.numeroEtapa &&
+              a.status === 'Concluido' &&
+              a.validacaoStatus !== 'Rejeitado' &&
+              a.id !== ap.id
+          )
+          .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+        const maxBoasPermitidas = Math.max(0, op.quantidade - boasJaConcluidas);
+        if (qtdBoas > maxBoasPermitidas) {
+          return {
+            ok: false,
+            data: state,
+            notifications: [
+              {
+                mensagem: `⛔ Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
+                tipo: 'error',
+              },
+            ],
+            errorCode: 'MES_TETO_EXCEDIDO',
+          };
+        }
+      } else {
+        const limite = getLimiteMaximoApontamento(ap, state.ordens, state.apontamentos);
+        if (totalAgora > limite.maximo) {
+          return {
+            ok: false,
+            data: state,
+            notifications: [
+              {
+                mensagem: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
+                tipo: 'error',
+              },
+            ],
+            errorCode: 'MES_TETO_EXCEDIDO',
+          };
+        }
       }
     }
 

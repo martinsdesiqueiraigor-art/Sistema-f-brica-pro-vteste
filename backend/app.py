@@ -545,8 +545,6 @@ def fechar_apontamento(apontamento_id: int):
 
     if qtd_boas < 0 or refugo < 0:
         return error_response("MES_QTD_NEGATIVA", "⛔ Quantidades de peças boas e refugos não podem ser negativas.", status=400)
-    if qtd_boas == 0 and refugo == 0:
-        return error_response("MES_QTD_ZERO", "⚠️ Informe ao menos 1 peça boa aprovada ou 1 refugo.", status=400)
     if refugo > 0 and not motivo_refugo:
         return error_response("MES_REFUGO_SEM_MOTIVO", "⚠️ Motivo do refugo é obrigatório.", status=422)
 
@@ -566,15 +564,31 @@ def fechar_apontamento(apontamento_id: int):
                 status=409,
             )
 
+        etapas_op = conn.execute("SELECT * FROM op_etapas WHERE op_id = ? ORDER BY numero_etapa", (ap["op_id"],)).fetchall()
+        idx_etapa = next((i for i, e in enumerate(etapas_op) if e["numero_etapa"] == ap["numero_etapa"]), -1)
         maximo, origem = get_limite_maximo_apontamento(conn, ap["op_id"], ap["numero_etapa"], apontamento_id)
-        total_agora = qtd_boas + refugo
-        if total_agora > maximo:
-            return error_response(
-                "MES_TETO_EXCEDIDO",
-                f"⛔ Apontamento Bloqueado: Quantidade informada ({total_agora}) excede o saldo disponível ({maximo} peças) — {origem}.",
-                status=409,
-                details={"maximo_permitido": maximo, "informado": total_agora},
-            )
+
+        if idx_etapa <= 0:
+            boas_ja_concluidas = int(conn.execute(
+                "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0)), 0) FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado' AND id != ?",
+                (ap["op_id"], ap["numero_etapa"], apontamento_id)
+            ).fetchone()[0])
+            max_boas_permitidas = max(0, int(op["quantidade"]) - boas_ja_concluidas)
+            if qtd_boas > max_boas_permitidas:
+                return error_response(
+                    "MES_TETO_EXCEDIDO",
+                    f"⛔ Quantidade de peças boas ({qtd_boas}) excede o saldo restante da OP ({max_boas_permitidas}).",
+                    status=409,
+                )
+        else:
+            total_agora = qtd_boas + refugo
+            if total_agora > maximo:
+                return error_response(
+                    "MES_TETO_EXCEDIDO",
+                    f"⛔ Apontamento Bloqueado: Quantidade informada ({total_agora}) excede o saldo disponível ({maximo} peças) — {origem}.",
+                    status=409,
+                    details={"maximo_permitido": maximo, "informado": total_agora},
+                )
 
         baixas = aplicar_efeitos_apontamento_db(conn, op, ap["numero_etapa"], qtd_boas, refugo, g.user["name"])
 

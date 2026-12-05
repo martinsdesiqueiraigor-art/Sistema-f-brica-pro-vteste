@@ -298,8 +298,19 @@ export const getLimiteMaximoApontamento = (
   };
 
   if (idx <= 0) {
-    const maxBase = Math.max(0, (op?.quantidade || 0) - jaConcluido);
-    const { maximo, origem } = aplicarTetoPai(maxBase, `Meta da OP (${op?.quantidade || 0} peças)`);
+    const boasJaConcluidas = apontamentos
+      .filter(
+        (a) =>
+          a.numOp === ap.numOp &&
+          a.numeroEtapa === ap.numeroEtapa &&
+          a.status === 'Concluido' &&
+          a.validacaoStatus !== 'Rejeitado' &&
+          a.id !== ap.id
+      )
+      .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+    const maxBoas = Math.max(0, (op?.quantidade || 0) - boasJaConcluidas);
+    const maxBase = maxBoas + Math.max(15, op?.quantidade || 15);
+    const { maximo, origem } = aplicarTetoPai(maxBase, `Meta da OP (${op?.quantidade || 0} peças) + Tolerância Barra/Refugo`);
     return {
       maximo,
       origem,
@@ -490,14 +501,6 @@ export const validarFechamentoApontamento = ({
     };
   }
 
-  if (qtdBoas === 0 && refugo === 0) {
-    return {
-      ok: false,
-      nivel: 'warning',
-      mensagem: '⚠️ Informe ao menos 1 peça boa aprovada ou 1 refugo.',
-    };
-  }
-
   if (refugo > 0 && (!motivoRefugo || motivoRefugo.trim() === '')) {
     return {
       ok: false,
@@ -526,15 +529,23 @@ export const validarFechamentoApontamento = ({
   const etapaIndex = etapas.findIndex((e) => e.numeroEtapa === apontamento.numeroEtapa);
   const etapaAtual = etapaIndex !== -1 ? etapas[etapaIndex] : null;
 
-  if (etapaIndex > 0) {
-    const limite = getLimiteMaximoApontamento(apontamento, ordens, apontamentos);
-    const totalApontandoAgora = qtdBoas + refugo;
-
-    if (totalApontandoAgora > limite.maximo) {
+  if (etapaIndex <= 0) {
+    const boasJaConcluidas = apontamentos
+      .filter(
+        (a) =>
+          a.numOp === apontamento.numOp &&
+          a.numeroEtapa === apontamento.numeroEtapa &&
+          a.status === 'Concluido' &&
+          a.validacaoStatus !== 'Rejeitado' &&
+          a.id !== apontamento.id
+      )
+      .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+    const maxBoasPermitidas = Math.max(0, op.quantidade - boasJaConcluidas);
+    if (qtdBoas > maxBoasPermitidas) {
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
+        mensagem: `⛔ Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
       };
     }
   } else if (etapaAtual) {

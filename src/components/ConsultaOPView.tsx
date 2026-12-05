@@ -57,7 +57,13 @@ export const ConsultaOPView: React.FC<Props> = ({
   );
   const apontamentosValidos = apontamentosOP.filter((a) => a.validacaoStatus !== 'Rejeitado');
 
-  const totalProduzido = apontamentosValidos.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+  const etapasOP = opAtual?.etapas || [];
+  const ultimaEtapaNum = etapasOP.length > 0 ? etapasOP[etapasOP.length - 1].numeroEtapa : null;
+  const apontamentosFinalOP = apontamentosValidos.filter((a) =>
+    ultimaEtapaNum !== null ? a.numeroEtapa === ultimaEtapaNum : true
+  );
+
+  const totalProduzido = apontamentosFinalOP.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
   const totalRefugo = apontamentosValidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
   const taxaAproveitamento =
     totalProduzido + totalRefugo > 0
