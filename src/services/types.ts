@@ -2,19 +2,23 @@ import {
   ApontamentoMES,
   BoM,
   CentroTrabalho,
+  DesenhoAnexo,
   InspecaoQualidade,
   ItemBoM,
   LogAuditoria,
   MaterialEstoque,
+  ModoLiberacaoMontagem,
   OperadorMES,
   OrdemProducao,
   OrdemServico,
   ParadaMaquina,
+  ParametrosSistema,
   PrioridadeOrdem,
   Produto,
   ReservaMaterialOP,
   RoteiroProduto,
   StatusOrdem,
+  TipoItemProduto,
 } from '../types';
 
 export interface FabricaDatabaseState {
@@ -30,6 +34,8 @@ export interface FabricaDatabaseState {
   operadores: OperadorMES[];
   apontamentos: ApontamentoMES[];
   paradas: ParadaMaquina[];
+  desenhos: DesenhoAnexo[];
+  parametrosSistema: ParametrosSistema;
 }
 
 export interface ServiceNotification {
@@ -58,6 +64,7 @@ export interface SalvarOrdemDTO {
   observacoes?: string;
   reservasMaterial?: ReservaMaterialOP[];
   statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
+  modoLiberacaoMontagem?: ModoLiberacaoMontagem;
 }
 
 export interface SalvarProdutoDTO {
@@ -65,6 +72,7 @@ export interface SalvarProdutoDTO {
   nome: string;
   codigo: string;
   categoria: string;
+  tipoItem?: TipoItemProduto;
   spec: string;
 }
 
@@ -101,6 +109,7 @@ export interface SalvarCentroDTO {
   id?: number;
   nome: string;
   capacidade: number;
+  capacidadeHorasDia?: number;
   eficiencia: number;
   operador: string;
 }

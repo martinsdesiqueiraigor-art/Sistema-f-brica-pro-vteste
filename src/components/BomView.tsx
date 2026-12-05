@@ -64,35 +64,48 @@ export const BomView: React.FC<Props> = ({
                   📦 {bom.nome} (1 unidade montada)
                 </div>
                 {bom.itens && bom.itens.length > 0 ? (
-                  bom.itens.map((item, i) => (
-                    <div
-                      key={i}
-                      className="pl-4 text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-slate-200/50 dark:border-slate-700/40 pb-1 last:border-none last:pb-0"
-                    >
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-slate-400">├──</span>
-                        <span>{item.tipoConsumo === 'linear_metros' ? '📏' : '🔩'}</span>
-                        {item.tipoConsumo === 'linear_metros' && item.nomePeca && (
-                          <span className="font-bold text-amber-700 dark:text-amber-400">[{item.nomePeca}]</span>
-                        )}
-                        <span className="font-semibold text-slate-800 dark:text-slate-200">{item.materialNome}</span>
-                      </div>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400 pl-6 sm:pl-0">
-                        {item.tipoConsumo === 'linear_metros' && item.medidaMm ? (
-                          <>
-                            {item.qtdPecasPorProduto || 1}x {item.medidaMm}mm (+{item.perdaCorteMm || 0}mm) →{' '}
-                            <strong className="text-slate-800 dark:text-slate-200">
-                              {item.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un
+                  bom.itens.map((item, i) => {
+                    const isSubproduto = Boolean(item.componenteProdutoId);
+                    return (
+                      <div
+                        key={i}
+                        className="pl-4 text-slate-600 dark:text-slate-300 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 border-b border-slate-200/50 dark:border-slate-700/40 pb-1 last:border-none last:pb-0"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="text-slate-400">├──</span>
+                          <span>{isSubproduto ? '⚙️' : item.tipoConsumo === 'linear_metros' ? '📏' : '🔩'}</span>
+                          {isSubproduto ? (
+                            <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0">
+                              OP Filha · Semiacabado
+                            </span>
+                          ) : item.tipoConsumo === 'linear_metros' && item.nomePeca ? (
+                            <span className="font-bold text-amber-700 dark:text-amber-400 shrink-0">[{item.nomePeca}]</span>
+                          ) : null}
+                          <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {isSubproduto ? item.componenteProdutoNome || item.materialNome : item.materialNome}
+                          </span>
+                        </div>
+                        <span className="text-[11px] text-slate-500 dark:text-slate-400 pl-6 sm:pl-0 shrink-0 tabular-nums">
+                          {isSubproduto ? (
+                            <strong className="text-amber-700 dark:text-amber-400">
+                              {(item.qtdPecasPorProduto || item.quantidadePorUnidade).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} un/un (gera OP)
                             </strong>
-                          </>
-                        ) : (
-                          <strong className="text-slate-800 dark:text-slate-200">
-                            {item.quantidadePorUnidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {item.unidade || 'un'}/un
-                          </strong>
-                        )}
-                      </span>
-                    </div>
-                  ))
+                          ) : item.tipoConsumo === 'linear_metros' && item.medidaMm ? (
+                            <>
+                              {item.qtdPecasPorProduto || 1}x {item.medidaMm}mm (+{item.perdaCorteMm || 0}mm) →{' '}
+                              <strong className="text-slate-800 dark:text-slate-200">
+                                {item.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un
+                              </strong>
+                            </>
+                          ) : (
+                            <strong className="text-slate-800 dark:text-slate-200">
+                              {item.quantidadePorUnidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {item.unidade || 'un'}/un
+                            </strong>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })
                 ) : (
                   bom.componentes.map((c, i) => (
                     <div key={i} className="pl-4 text-slate-600 dark:text-slate-400 flex items-center gap-1.5">

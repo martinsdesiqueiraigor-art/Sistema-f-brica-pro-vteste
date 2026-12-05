@@ -1,45 +1,64 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  Search,
   Printer,
   FileDown,
   CheckCircle2,
   Clock,
   Layers,
-  Wrench,
   AlertTriangle,
-  Barcode,
-  Calendar,
-  User,
-  ArrowRight,
-  TrendingUp,
   Package,
   Lock,
   QrCode,
+  GitBranch,
+  FileText,
 } from 'lucide-react';
-import { OrdemProducao, ApontamentoMES } from '../types';
+import { OrdemProducao, ApontamentoMES, DesenhoAnexo } from '../types';
 import { buildQrEtapa, buildQrOp, parseScanCode } from '../domain';
 import { QrCodeImg } from './QrCodeImg';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
+import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
 
 interface Props {
   ordens: OrdemProducao[];
   apontamentos: ApontamentoMES[];
+  desenhos?: DesenhoAnexo[];
+  opInicialId?: string;
 }
 
-export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
-  const [opSelecionadaId, setOpSelecionadaId] = useState<string>(ordens[0]?.id || '');
+export const ConsultaOPView: React.FC<Props> = ({
+  ordens,
+  apontamentos,
+  desenhos = [],
+  opInicialId,
+}) => {
+  const [opSelecionadaId, setOpSelecionadaId] = useState<string>(opInicialId || ordens[0]?.id || '');
   const [modalImprimirOpen, setModalImprimirOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [desenhoViewerOpen, setDesenhoViewerOpen] = useState(false);
   const [avisoCsv, setAvisoCsv] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (opInicialId) {
+      setOpSelecionadaId(opInicialId);
+    }
+  }, [opInicialId]);
+
   const opAtual = ordens.find((o) => o.id === opSelecionadaId) || ordens[0];
+  const opPai = opAtual?.opPaiId ? ordens.find((o) => o.id === opAtual.opPaiId) : undefined;
+  const opsFilhas = opAtual ? ordens.filter((o) => o.opPaiId === opAtual.id) : [];
+
+  const desenhoOP = opAtual
+    ? desenhos.find((d) => d.opId === opAtual.id) ||
+      (opAtual.produtoId ? desenhos.find((d) => d.produtoId === opAtual.produtoId) : undefined)
+    : undefined;
+
   const apontamentosOP = apontamentos.filter(
     (a) => a.numOp === opAtual?.id && a.status === 'Concluido' && a.qtdBoas !== null
   );
+  const apontamentosValidos = apontamentosOP.filter((a) => a.validacaoStatus !== 'Rejeitado');
 
-  const totalProduzido = apontamentosOP.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-  const totalRefugo = apontamentosOP.reduce((acc, a) => acc + (a.refugo || 0), 0);
+  const totalProduzido = apontamentosValidos.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+  const totalRefugo = apontamentosValidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
   const taxaAproveitamento =
     totalProduzido + totalRefugo > 0
       ? Math.round((totalProduzido / (totalProduzido + totalRefugo)) * 100)
@@ -109,6 +128,18 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
             <span>Bipar OP</span>
           </button>
 
+          {desenhoOP && (
+            <button
+              type="button"
+              onClick={() => setDesenhoViewerOpen(true)}
+              className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              title="Visualizar Desenho Técnico anexo (PDF / Imagem)"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Desenho Técnico</span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setModalImprimirOpen(true)}
@@ -165,8 +196,36 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Desenho Técnico: <strong className="text-slate-700 dark:text-slate-300">{opAtual.numeroDesenho || 'DES-001'}</strong> • Série: {opAtual.serie} • Início: {opAtual.dataInicio}
+                  Desenho Técnico: <strong className="text-slate-700 dark:text-slate-300">{opAtual.numeroDesenho || 'DES-001'}</strong> · Série: {opAtual.serie} · Início: {opAtual.dataInicio}
                 </p>
+
+                {(opPai || opsFilhas.length > 0) && (
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="inline-flex items-center gap-1 font-semibold text-slate-600 dark:text-slate-300">
+                      <GitBranch className="w-3.5 h-3.5 text-amber-500" />
+                      Rastreabilidade Multinível:
+                    </span>
+                    {opPai && (
+                      <button
+                        type="button"
+                        onClick={() => setOpSelecionadaId(opPai.id)}
+                        className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 font-mono font-bold hover:underline cursor-pointer"
+                      >
+                        OP Pai: {opPai.id} ({opPai.produto})
+                      </button>
+                    )}
+                    {opsFilhas.map((filha) => (
+                      <button
+                        key={filha.id}
+                        type="button"
+                        onClick={() => setOpSelecionadaId(filha.id)}
+                        className="px-2 py-0.5 rounded bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 font-mono font-semibold hover:underline cursor-pointer"
+                      >
+                        Filha {filha.id} · {filha.produto} ({filha.status})
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               <div className="flex items-center gap-4">
@@ -372,6 +431,7 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                       <th className="py-2.5 px-3">Máquina</th>
                       <th className="py-2.5 px-3 text-right">Peças Boas</th>
                       <th className="py-2.5 px-3 text-right">Refugo</th>
+                      <th className="py-2.5 px-3">Validação</th>
                       <th className="py-2.5 px-3">Observações</th>
                     </tr>
                   </thead>
@@ -387,14 +447,23 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                         </td>
                         <td className="py-2.5 px-3">Etapa {a.numeroEtapa} - {a.descricaoEtapa}</td>
                         <td className="py-2.5 px-3 font-mono font-bold text-slate-700 dark:text-slate-300">{a.codigoMaquina}</td>
-                        <td className="py-2.5 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400">
+                        <td className="py-2.5 px-3 text-right font-bold text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">
                           {a.qtdBoas} un
                         </td>
-                        <td className="py-2.5 px-3 text-right text-red-600 font-semibold">
+                        <td className="py-2.5 px-3 text-right text-red-600 font-semibold font-mono tabular-nums">
                           {a.refugo > 0 ? `${a.refugo} un` : '0'}
                         </td>
+                        <td className="py-2.5 px-3 font-semibold">
+                          {a.validacaoStatus === 'Pendente' ? (
+                            <span className="text-amber-600 dark:text-amber-400">Pendente</span>
+                          ) : a.validacaoStatus === 'Rejeitado' ? (
+                            <span className="text-red-600 dark:text-red-400">Rejeitado</span>
+                          ) : (
+                            <span className="text-emerald-600 dark:text-emerald-400">Aprovado</span>
+                          )}
+                        </td>
                         <td className="py-2.5 px-3 text-slate-400 italic">
-                          {a.motivoRefugo || '-'}
+                          {a.justificativaSupervisor || a.motivoRefugo || '-'}
                         </td>
                       </tr>
                     ))}
@@ -410,25 +479,38 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
 
       {/* Modal / Visualização de Impressão da Ficha de Produção */}
       {modalImprimirOpen && opAtual && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-xs">
-          <div className="w-full max-w-3xl max-h-[90vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-8 text-black font-mono">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-xs"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setModalImprimirOpen(false);
+          }}
+        >
+          <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-4 sm:p-8 text-black font-mono">
             {/* Cabeçalho da Ordem */}
             <div className="border-b-2 border-black pb-4 text-center">
-              <h1 className="text-2xl font-black uppercase tracking-wider">🏭 SISTEMA FÁBRICA PRO - MES / PCP</h1>
-              <h2 className="text-base font-bold mt-1 text-slate-800">ORDEM DE PRODUÇÃO & FICHA DE CHÃO DE FÁBRICA</h2>
-              <p className="text-xs text-slate-600 mt-1">
+              <h1 className="text-lg sm:text-2xl font-black uppercase tracking-wider">🏭 SISTEMA FÁBRICA PRO - MES / PCP</h1>
+              <h2 className="text-sm sm:text-base font-bold mt-1 text-slate-800">ORDEM DE PRODUÇÃO & FICHA DE CHÃO DE FÁBRICA</h2>
+              <p className="text-[11px] sm:text-xs text-slate-600 mt-1">
                 Documento de rastreabilidade de processo para fabricação mecânica e hidráulica
               </p>
             </div>
 
             {/* Dados Principais + QR Code da OP */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-5 border-b border-black text-xs">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 flex-1">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 py-4 sm:py-5 border-b border-black text-[11px] sm:text-xs">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 flex-1 w-full">
                 <div>
                   <p><strong>Nº DA ORDEM (OP):</strong> {opAtual.id}</p>
                   <p className="mt-1"><strong>PRODUTO:</strong> {opAtual.produto}</p>
                   <p className="mt-1"><strong>DESENHO Nº:</strong> {opAtual.numeroDesenho || 'DES-001'}</p>
                   <p className="mt-1"><strong>SÉRIE TÉCNICA:</strong> {opAtual.serie}</p>
+                  {opPai && (
+                    <p className="mt-1"><strong>OP PAI (MONTAGEM):</strong> {opPai.id} - {opPai.produto}</p>
+                  )}
+                  {opsFilhas.length > 0 && (
+                    <p className="mt-1">
+                      <strong>OPs FILHAS:</strong> {opsFilhas.map((f) => `${f.id} (${f.produto})`).join(', ')}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <p><strong>QUANTIDADE PROGRAMADA:</strong> {opAtual.quantidade} peças</p>
@@ -441,7 +523,7 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
               <div className="flex flex-col items-center shrink-0">
                 <QrCodeImg
                   value={buildQrOp(opAtual.id)}
-                  size={88}
+                  size={84}
                   label={buildQrOp(opAtual.id)}
                   className="border-black"
                 />
@@ -455,81 +537,85 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
                 <h3 className="text-xs font-bold uppercase mb-2 text-slate-900">
                   📦 Relação de Matérias-Primas & Insumos Alocados (BoM)
                 </h3>
-                <table className="w-full border-collapse border border-black text-[11px]">
+                <div className="overflow-x-auto print:overflow-visible">
+                  <table className="w-full min-w-[540px] border-collapse border border-black text-[10px] sm:text-[11px]">
+                    <thead>
+                      <tr className="bg-slate-100">
+                        <th className="border border-black p-1 sm:p-1.5 text-left">Insumo / Especificação</th>
+                        <th className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">Demanda Lote</th>
+                        <th className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">Reservado</th>
+                        <th className="border border-black p-1 sm:p-1.5 text-center">Conferência Almoxarife</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {opAtual.reservasMaterial.map((res, idx) => (
+                        <tr key={idx}>
+                          <td className="border border-black p-1 sm:p-1.5 font-medium">
+                            <div>{res.materialNome}</div>
+                            {res.detalheCalculo && (
+                              <div className="text-[10px] text-slate-600">{res.detalheCalculo}</div>
+                            )}
+                          </td>
+                          <td className="border border-black p-1 sm:p-1.5 text-center font-bold whitespace-nowrap">
+                            {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                          </td>
+                          <td className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">
+                            {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                          </td>
+                          <td className="border border-black p-1 sm:p-1.5 text-center text-slate-500 whitespace-nowrap">
+                            {res.atendido ? '[  ] Liberado / Visto: ______' : '[  ] Pendente Suprimento'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            {/* Roteiro e Etapas */}
+            <div className="py-4 sm:py-5">
+              <h3 className="text-xs sm:text-sm font-bold uppercase mb-3 text-slate-900">
+                📋 Roteiro de Operações & Rastreabilidade Chão de Fábrica
+              </h3>
+              <div className="overflow-x-auto print:overflow-visible">
+                <table className="w-full min-w-[640px] border-collapse border border-black text-[10px] sm:text-xs">
                   <thead>
                     <tr className="bg-slate-100">
-                      <th className="border border-black p-1.5 text-left">Insumo / Especificação</th>
-                      <th className="border border-black p-1.5 text-center">Demanda Lote</th>
-                      <th className="border border-black p-1.5 text-center">Reservado</th>
-                      <th className="border border-black p-1.5 text-center">Conferência Almoxarife</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">QR Etapa</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-left whitespace-nowrap">Etapa</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-left">Operação</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-left whitespace-nowrap">Máquina</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-right whitespace-nowrap">Tempo</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">Visto Operador</th>
+                      <th className="border border-black p-1 sm:p-1.5 text-center whitespace-nowrap">Data / Hora</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {opAtual.reservasMaterial.map((res, idx) => (
-                      <tr key={idx}>
-                        <td className="border border-black p-1.5 font-medium">
-                          <div>{res.materialNome}</div>
-                          {res.detalheCalculo && (
-                            <div className="text-[10px] text-slate-600">{res.detalheCalculo}</div>
-                          )}
+                    {opAtual.etapas?.map((et) => (
+                      <tr key={et.id}>
+                        <td className="border border-black p-1 text-center">
+                          <QrCodeImg
+                            value={buildQrEtapa(opAtual.id, et.numeroEtapa)}
+                            size={40}
+                            className="border-slate-300 p-0.5 mx-auto"
+                          />
                         </td>
-                        <td className="border border-black p-1.5 text-center font-bold">
-                          {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        <td className="border border-black p-1 sm:p-1.5 font-bold whitespace-nowrap">{et.numeroEtapa}</td>
+                        <td className="border border-black p-1 sm:p-1.5">{et.descricaoEtapa}</td>
+                        <td className="border border-black p-1 sm:p-1.5 whitespace-nowrap">{et.codigoMaquinaPadrao}</td>
+                        <td className="border border-black p-1 sm:p-1.5 text-right whitespace-nowrap">{et.tempoCicloMinutos} min</td>
+                        <td className="border border-black p-1 sm:p-1.5 text-center text-slate-400 whitespace-nowrap">
+                          {et.statusExecucao === 'Concluída' ? '✅ OK' : '___________'}
                         </td>
-                        <td className="border border-black p-1.5 text-center">
-                          {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
-                        </td>
-                        <td className="border border-black p-1.5 text-center text-slate-400">
-                          {res.atendido ? '[  ] Liberado / Visto: _______' : '[  ] Pendente Suprimento'}
+                        <td className="border border-black p-1 sm:p-1.5 text-center text-slate-400 whitespace-nowrap">
+                          {et.statusExecucao === 'Concluída' ? 'Concluído' : '__/__ __:__'}
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            )}
-
-            {/* Roteiro e Etapas */}
-            <div className="py-5">
-              <h3 className="text-sm font-bold uppercase mb-3 text-slate-900">
-                📋 Roteiro de Operações & Rastreabilidade Chão de Fábrica
-              </h3>
-              <table className="w-full border-collapse border border-black text-xs">
-                <thead>
-                  <tr className="bg-slate-100">
-                    <th className="border border-black p-2 text-center">QR Etapa</th>
-                    <th className="border border-black p-2 text-left">Etapa</th>
-                    <th className="border border-black p-2 text-left">Operação</th>
-                    <th className="border border-black p-2 text-left">Máquina</th>
-                    <th className="border border-black p-2 text-right">Tempo (min)</th>
-                    <th className="border border-black p-2 text-center">Visto Operador</th>
-                    <th className="border border-black p-2 text-center">Data / Hora</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {opAtual.etapas?.map((et) => (
-                    <tr key={et.id}>
-                      <td className="border border-black p-1.5 text-center">
-                        <QrCodeImg
-                          value={buildQrEtapa(opAtual.id, et.numeroEtapa)}
-                          size={52}
-                          className="border-slate-300 p-0.5"
-                        />
-                      </td>
-                      <td className="border border-black p-2 font-bold">{et.numeroEtapa}</td>
-                      <td className="border border-black p-2">{et.descricaoEtapa}</td>
-                      <td className="border border-black p-2">{et.codigoMaquinaPadrao}</td>
-                      <td className="border border-black p-2 text-right">{et.tempoCicloMinutos} min</td>
-                      <td className="border border-black p-2 text-center text-slate-400">
-                        {et.statusExecucao === 'Concluída' ? '✅ OK' : '_______________'}
-                      </td>
-                      <td className="border border-black p-2 text-center text-slate-400">
-                        {et.statusExecucao === 'Concluída' ? 'Concluído' : '__/__/____ __:__'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
 
             {/* Campo de Assinaturas */}
@@ -583,6 +669,14 @@ export const ConsultaOPView: React.FC<Props> = ({ ordens, apontamentos }) => {
             setAvisoCsv(`Código "${raw}" não corresponde a uma OP válida.`);
           }
         }}
+      />
+
+      <DesenhoViewerModal
+        isOpen={desenhoViewerOpen}
+        onClose={() => setDesenhoViewerOpen(false)}
+        desenho={desenhoOP || null}
+        produtoNome={opAtual?.produto}
+        numeroDesenho={opAtual?.numeroDesenho}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   OrdemProducao,
   OrdemServico,
@@ -14,6 +14,7 @@ import {
   exportRoteiroPDF,
   exportHistoricoPDF,
 } from './utils/pdfExport';
+import { calcularDuracaoMinutos } from './domain';
 import { useFabricaStore } from './hooks';
 
 import { Topbar } from './components/Topbar';
@@ -33,9 +34,15 @@ import { ConfigView } from './components/ConfigView';
 import { TerminalOperadorView } from './components/TerminalOperadorView';
 import { ConsultaOPView } from './components/ConsultaOPView';
 import { PainelAndonView } from './components/PainelAndonView';
+import { FilaValidacaoView } from './components/FilaValidacaoView';
+import { RelatoriosView } from './components/RelatoriosView';
+import { CargaMaquinasView } from './components/CargaMaquinasView';
+import { SaudeSistemaView } from './components/SaudeSistemaView';
+import { ManualView } from './components/ManualView';
 import { LoginScreen } from './components/LoginScreen';
 
 import { ConfirmDialog } from './components/modals/ConfirmDialog';
+import { TrocarSenhaModal } from './components/modals/TrocarSenhaModal';
 import { ModalNovaOrdem } from './components/modals/ModalNovaOrdem';
 import { ModalNovoProduto } from './components/modals/ModalNovoProduto';
 import { ModalNovaOS } from './components/modals/ModalNovaOS';
@@ -51,18 +58,26 @@ import {
   ModalNovoMaterial,
   ModalMovimentacao,
 } from './components/modals/ModalOutros';
+import { GoogleDriveModal } from './components/modals/GoogleDriveModal';
 
-import { CheckCircle2, AlertTriangle, XCircle, HelpCircle } from 'lucide-react';
+import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
 
 export default function App() {
   const store = useFabricaStore();
 
   const [paginaAtiva, setPaginaAtiva] = useState('dashboard');
+  const [opConsultaId, setOpConsultaId] = useState<string | undefined>(undefined);
   const [sidebarMobileOpen, setSidebarMobileOpen] = useState(false);
   const [buscaGlobal, setBuscaGlobal] = useState('');
-  const [modalAjudaOpen, setModalAjudaOpen] = useState(false);
+  const [agoraBannerMs, setAgoraBannerMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const t = setInterval(() => setAgoraBannerMs(Date.now()), 30000);
+    return () => clearInterval(t);
+  }, []);
 
   // Estados dos Modais
+  const [googleDriveModalOpen, setGoogleDriveModalOpen] = useState(false);
   const [modalNovaOrdemOpen, setModalNovaOrdemOpen] = useState(false);
   const [ordemParaEditar, setOrdemParaEditar] = useState<OrdemProducao | null>(null);
 
@@ -98,13 +113,15 @@ export default function App() {
   const [materialParaEditar, setMaterialParaEditar] = useState<MaterialEstoque | null>(null);
 
   const [modalMovimentacaoOpen, setModalMovimentacaoOpen] = useState(false);
+  const [modalTrocarSenhaOpen, setModalTrocarSenhaOpen] = useState(false);
 
   // Contadores para as badges da sidebar
   const totalOperacoes = store.roteiros.reduce(
     (acc, r) => acc + r.componentes.reduce((acc2, c) => acc2 + c.operacoes.length, 0),
     0
   );
-  const paradasAtivasCount = store.paradas.filter((p) => p.status === 'Ativa').length;
+  const paradasAtivas = store.paradas.filter((p) => p.status === 'Ativa');
+  const paradasAtivasCount = paradasAtivas.length;
   const atividadesAtivasCount = store.apontamentos.filter((a) => a.status === 'Ativo').length;
 
   const contadoresSidebar = {
@@ -119,6 +136,7 @@ export default function App() {
     estoque: store.materiais.length,
     atividadesAtivas: atividadesAtivasCount,
     paradasAtivas: paradasAtivasCount,
+    validacaoPendente: store.validacaoPendenteCount,
   };
 
   if (store.backendMode === 'checking') {
@@ -187,10 +205,48 @@ export default function App() {
             store.addNotificacao('Sem notificações pendentes no momento.', 'warning');
           }
         }}
-        onAbrirAjuda={() => setModalAjudaOpen(true)}
+        onAbrirAjuda={() => setPaginaAtiva('manual')}
+        onAbrirGoogleDrive={() => setGoogleDriveModalOpen(true)}
         onNavegar={setPaginaAtiva}
         paradasAtivasCount={paradasAtivasCount}
       />
+
+      {/* Banner Global Fixo de Alerta Andon */}
+      {paradasAtivas.length > 0 && (
+        <div
+          id="bannerGlobalAndon"
+          role="alert"
+          className="bg-red-600 dark:bg-red-700 text-white px-4 py-2 text-xs flex flex-wrap items-center justify-between gap-2 border-b border-red-800 shadow-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span className="font-extrabold uppercase tracking-wide">
+              ANDON — {paradasAtivas.length} máquina(s) parada(s):
+            </span>
+            <span className="font-mono tabular-nums truncate">
+              {paradasAtivas
+                .slice(0, 3)
+                .map(
+                  (p) =>
+                    `${p.codigoMaquina} (${p.motivo} · ${calcularDuracaoMinutos(
+                      p.dataHoraInicio,
+                      agoraBannerMs
+                    )} min)`
+                )
+                .join('  |  ')}
+              {paradasAtivas.length > 3 ? `  +${paradasAtivas.length - 3}` : ''}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setPaginaAtiva('painel-andon')}
+            className="px-3 py-1 rounded-md bg-white text-red-700 hover:bg-red-50 font-bold text-[11px] shrink-0 cursor-pointer whitespace-nowrap"
+          >
+            Abrir Painel Andon
+          </button>
+        </div>
+      )}
 
       {/* Corpo Principal com Sidebar + Área de Conteúdo */}
       <div className="flex-1 flex overflow-hidden">
@@ -221,6 +277,8 @@ export default function App() {
                 operadores={store.operadores}
                 apontamentos={store.apontamentos}
                 paradas={store.paradas}
+                desenhos={store.desenhos}
+                parametrosSistema={store.parametrosSistema}
                 operadorAtivo={store.operadorAtivo}
                 onMudarOperador={store.setOperadorAtivo}
                 onIniciarProducao={store.handleIniciarProducao}
@@ -237,6 +295,7 @@ export default function App() {
                 apontamentos={store.apontamentos}
                 paradas={store.paradas}
                 ordens={store.ordens}
+                parametrosSistema={store.parametrosSistema}
                 onIrParaTerminal={() => setPaginaAtiva('terminal-operador')}
                 onRegistrarParada={store.handleRegistrarParada}
                 onRetomarParada={store.handleRetomarParada}
@@ -245,7 +304,12 @@ export default function App() {
             )}
 
             {paginaAtiva === 'consulta-op' && (
-              <ConsultaOPView ordens={store.ordens} apontamentos={store.apontamentos} />
+              <ConsultaOPView
+                ordens={store.ordens}
+                apontamentos={store.apontamentos}
+                desenhos={store.desenhos}
+                opInicialId={opConsultaId}
+              />
             )}
 
             {paginaAtiva === 'dashboard' && (
@@ -256,6 +320,7 @@ export default function App() {
                 auditLog={store.auditLog}
                 apontamentos={store.apontamentos}
                 paradas={store.paradas}
+                parametrosSistema={store.parametrosSistema}
                 onAbrirNovaOrdem={() => {
                   setOrdemParaEditar(null);
                   setModalNovaOrdemOpen(true);
@@ -269,11 +334,11 @@ export default function App() {
             {paginaAtiva === 'kanban' && (
               <KanbanView
                 ordens={store.ordens}
+                apontamentos={store.apontamentos}
                 onAbrirNovaOrdem={() => {
                   setOrdemParaEditar(null);
                   setModalNovaOrdemOpen(true);
                 }}
-                onAvancarEtapa={store.handleAvancarEtapa}
                 onFinalizarOrdem={store.handleFinalizarOrdem}
                 onEditarOrdem={(o) => {
                   setOrdemParaEditar(o);
@@ -281,6 +346,10 @@ export default function App() {
                 }}
                 onExcluirOrdem={store.handleExcluirOrdem}
                 onMudarStatus={store.handleMudarStatusOrdem}
+                onConsultarOP={(id) => {
+                  setOpConsultaId(id);
+                  setPaginaAtiva('consulta-op');
+                }}
               />
             )}
 
@@ -288,6 +357,7 @@ export default function App() {
               <ProducaoView
                 ordens={store.ordens}
                 produtos={store.produtos}
+                apontamentos={store.apontamentos}
                 onAbrirNovaOrdem={() => {
                   setOrdemParaEditar(null);
                   setModalNovaOrdemOpen(true);
@@ -300,7 +370,10 @@ export default function App() {
                 }}
                 onExcluirOrdem={store.handleExcluirOrdem}
                 onVerRoteiroProduto={() => setPaginaAtiva('roteiro')}
-                onConsultarOP={() => setPaginaAtiva('consulta-op')}
+                onConsultarOP={(id) => {
+                  setOpConsultaId(id);
+                  setPaginaAtiva('consulta-op');
+                }}
                 onApontarTerminal={() => setPaginaAtiva('terminal-operador')}
               />
             )}
@@ -318,6 +391,31 @@ export default function App() {
                 }}
                 onExcluirOS={store.handleExcluirOS}
                 onExportarPDF={() => exportOSPDF(store.ordensServico)}
+              />
+            )}
+
+            {paginaAtiva === 'validacao' && (
+              <FilaValidacaoView
+                apontamentos={store.apontamentos}
+                ordens={store.ordens}
+                parametrosSistema={store.parametrosSistema}
+                onFecharTurno={() => {
+                  const emAberto = store.apontamentos.filter((a) => a.status === 'Ativo').length;
+                  if (emAberto === 0) {
+                    return store.handleFecharTurno();
+                  }
+                  store.solicitarConfirmacao({
+                    titulo: 'Encerrar Turno Agora',
+                    mensagem: `Existem ${emAberto} apontamento(s) em aberto. Todos serão fechados automaticamente com 0 peças e enviados para esta Fila de Validação.`,
+                    textoConfirmar: 'Encerrar Turno',
+                    onConfirm: async () => {
+                      await store.handleFecharTurno();
+                    },
+                  });
+                }}
+                onAprovarValidacao={store.handleAprovarValidacao}
+                onRejeitarValidacao={store.handleRejeitarValidacao}
+                isSubmitting={store.isSubmitting}
               />
             )}
 
@@ -349,6 +447,8 @@ export default function App() {
             {paginaAtiva === 'produtos' && (
               <ProdutosView
                 produtos={store.produtos}
+                desenhos={store.desenhos}
+                usuarioRole={store.usuario.role}
                 onAbrirNovoProduto={() => {
                   setProdutoParaEditar(null);
                   setModalNovoProdutoOpen(true);
@@ -362,6 +462,8 @@ export default function App() {
                   setOrdemParaEditar(null);
                   setModalNovaOrdemOpen(true);
                 }}
+                onAnexarDesenho={store.handleAnexarDesenho}
+                onExcluirDesenho={store.handleExcluirDesenho}
               />
             )}
 
@@ -384,6 +486,9 @@ export default function App() {
               <WorkcentersView
                 centros={store.centros}
                 paradas={store.paradas}
+                roteiros={store.roteiros}
+                apontamentos={store.apontamentos}
+                ordens={store.ordens}
                 onAbrirNovoCentro={() => {
                   setCentroParaEditar(null);
                   setModalNovoCentroOpen(true);
@@ -394,6 +499,7 @@ export default function App() {
                 }}
                 onExcluirCentro={store.handleExcluirCentro}
                 onAlternarStatus={store.handleAlternarStatusMaquina}
+                onVerCargaMaquinas={() => setPaginaAtiva('carga-maquinas')}
               />
             )}
 
@@ -428,11 +534,59 @@ export default function App() {
               />
             )}
 
+            {paginaAtiva === 'relatorios' && (
+              <RelatoriosView
+                centros={store.centros}
+                ordens={store.ordens}
+                operadores={store.operadores}
+                apontamentos={store.apontamentos}
+                paradas={store.paradas}
+                parametrosSistema={store.parametrosSistema}
+                onNotify={store.addNotificacao}
+              />
+            )}
+
+            {paginaAtiva === 'carga-maquinas' && (
+              <CargaMaquinasView
+                ordens={store.ordens}
+                centros={store.centros}
+                usuarioRole={store.usuario.role}
+                onReagendarOrdem={store.handleReagendarOrdemAps}
+                onConsultarOP={(id) => {
+                  setOpConsultaId(id);
+                  setPaginaAtiva('consulta-op');
+                }}
+                onIrParaCentros={() => setPaginaAtiva('workcenters')}
+                onNotify={store.addNotificacao}
+              />
+            )}
+
             {paginaAtiva === 'historico' && (
               <HistoricoView
                 auditLog={store.auditLog}
+                apontamentos={store.apontamentos}
+                operadores={store.operadores}
+                centros={store.centros}
+                isAdmin={store.usuario.role === 'admin'}
                 onLimparHistorico={store.handleLimparHistorico}
                 onExportarPDF={() => exportHistoricoPDF(store.auditLog)}
+                onNotify={store.addNotificacao}
+              />
+            )}
+
+            {paginaAtiva === 'saude-sistema' && (
+              <SaudeSistemaView
+                usuario={store.usuario}
+                backendMode={store.backendMode}
+                parametrosSistema={store.parametrosSistema}
+                totalOrdens={store.ordens.length}
+                totalApontamentos={store.apontamentos.length}
+                totalParadas={store.paradas.length}
+                totalAuditoria={store.auditLog.length}
+                onNotify={store.addNotificacao}
+                onNavegar={setPaginaAtiva}
+                onExportarJsonOffline={store.handleBackup}
+                onAbrirGoogleDrive={() => setGoogleDriveModalOpen(true)}
               />
             )}
 
@@ -441,6 +595,15 @@ export default function App() {
                 usuario={store.usuario}
                 backendMode={store.backendMode}
                 operadores={store.operadores}
+                centros={store.centros}
+                ordens={store.ordens}
+                parametrosSistema={store.parametrosSistema}
+                onSalvarParametros={store.handleSalvarParametros}
+                onAbrirTrocarSenha={
+                  store.backendMode === 'online'
+                    ? () => setModalTrocarSenhaOpen(true)
+                    : undefined
+                }
                 onMudarUsuario={(novo) => {
                   store.setUsuario(novo);
                   store.addNotificacao(
@@ -457,9 +620,30 @@ export default function App() {
                 onRestaurarBackup={store.handleRestaurarBackup}
               />
             )}
+
+            {paginaAtiva === 'manual' && (
+              <ManualView usuarioRole={store.usuario.role} onNavegar={setPaginaAtiva} />
+            )}
           </div>
         </main>
       </div>
+
+      {/* Modal de Troca de Senha (Obrigatória após reset admin ou autoatendimento) */}
+      <TrocarSenhaModal
+        isOpen={
+          store.backendMode === 'online' &&
+          store.isAuthenticated &&
+          (Boolean(store.usuario.trocarSenhaProximoAcesso) || modalTrocarSenhaOpen)
+        }
+        obrigatorio={Boolean(store.usuario.trocarSenhaProximoAcesso)}
+        username={store.usuario.username}
+        onSalvar={store.handleTrocarMinhaSenha}
+        onClose={() => setModalTrocarSenhaOpen(false)}
+        onLogout={() => {
+          setModalTrocarSenhaOpen(false);
+          void store.logout();
+        }}
+      />
 
       {/* Modal de Confirmação Global (substitui window.confirm) */}
       <ConfirmDialog
@@ -565,80 +749,11 @@ export default function App() {
         onMovimentar={store.handleMovimentarEstoque}
       />
 
-      {/* Modal Ajuda do Sistema */}
-      {modalAjudaOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
-          onClick={() => setModalAjudaOpen(false)}
-        >
-          <div
-            className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
-              <h2 className="text-base font-bold flex items-center gap-2">
-                <HelpCircle className="w-5 h-5 text-amber-500" />
-                <span>Sistema Fábrica PRO • MES & PCP Integrado</span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setModalAjudaOpen(false)}
-                className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="mt-4 space-y-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300 max-h-[70vh] overflow-y-auto pr-1">
-              <div className="p-3 bg-amber-50 dark:bg-amber-950/40 rounded-lg border border-amber-200 dark:border-amber-900/50">
-                <h4 className="font-bold text-amber-900 dark:text-amber-200 mb-1">
-                  🏭 O que é esta versão integrada?
-                </h4>
-                <p>
-                  Unificação completa do sistema de PCP & Engenharia com o sistema MES
-                  (Manufacturing Execution System) de chão de fábrica.
-                </p>
-              </div>
-
-              <h4 className="font-bold text-slate-800 dark:text-slate-100">Principais Recursos:</h4>
-              <ul className="list-disc pl-5 space-y-1">
-                <li>
-                  <strong>🧑‍🔧 Terminal Operador (MES):</strong> Apontamento direto pelo operador
-                  com cronômetro ao vivo, registro de peças boas e refugos com controle rígido de
-                  saldo residual.
-                </li>
-                <li>
-                  <strong>🚨 Painel Andon & Paradas:</strong> Monitoramento visual dos postos e
-                  acionamento de interrupções com bloqueio automático e retomada assistida.
-                </li>
-                <li>
-                  <strong>🔍 Consulta & Ficha de OP:</strong> Rastreabilidade ponta a ponta com
-                  visualização e impressão da ficha de processo física para acompanhar o lote na
-                  fábrica.
-                </li>
-                <li>
-                  <strong>📊 OEE Global Dinâmico:</strong> Indicador Overall Equipment Effectiveness
-                  calculado a partir da disponibilidade de máquinas, performance e taxa de refugo.
-                </li>
-                <li>
-                  <strong>📋 PCP & Engenharia:</strong> Catálogo de produtos, desenho técnico,
-                  roteiro com múltiplos componentes e operações, e árvore de materiais (BoM).
-                </li>
-              </ul>
-            </div>
-
-            <div className="mt-5 pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setModalAjudaOpen(false)}
-                className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-semibold hover:bg-slate-700 cursor-pointer"
-              >
-                Fechar Guia
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <GoogleDriveModal
+        isOpen={googleDriveModalOpen}
+        onClose={() => setGoogleDriveModalOpen(false)}
+        onNotify={store.addNotificacao}
+      />
     </div>
   );
 }

@@ -1,6 +1,16 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { Router } from 'express';
 import type { Response } from 'express';
 import { round3 } from '../src/domain/formatters.ts';
+import {
+  calcularAgingOps,
+  calcularOeePorMaquina,
+  calcularParetoParadas,
+  calcularProdutividadeOperadores,
+} from '../src/domain/indicadores.ts';
+import { calcularCargaMaquinasAPS } from '../src/domain/aps.ts';
 import type { AuthenticatedRequest, UserRole } from './auth.ts';
 import {
   constantTimeMatch,
@@ -14,13 +24,55 @@ import {
 } from './auth.ts';
 import {
   appendAudit,
+  BACKUPS_DIR,
   buildFullSnapshot,
+  DB_PATH,
   getDb,
   seedInitialData,
   todayDateStr,
   utcNowIso,
   withTransactionSync,
 } from './sqliteDb.ts';
+
+const UPLOADS_DESENHOS_DIR = path.resolve(process.cwd(), 'data', 'uploads', 'desenhos');
+fs.mkdirSync(UPLOADS_DESENHOS_DIR, { recursive: true });
+const MAX_DESENHO_BYTES = 10 * 1024 * 1024;
+const ALLOWED_DESENHO_MIMES = new Map<string, string>([
+  ['application/pdf', '.pdf'],
+  ['image/png', '.png'],
+  ['image/jpeg', '.jpg'],
+]);
+
+const validateMagicBytes = (mimeType: string, buf: Buffer): boolean => {
+  if (buf.length < 4) return false;
+  if (mimeType === 'application/pdf') {
+    return buf.subarray(0, 5).toString('ascii') === '%PDF-';
+  }
+  if (mimeType === 'image/png') {
+    return (
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  if (mimeType === 'image/jpeg') {
+    return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+  }
+  return false;
+};
+
+const sanitizeDisplayFilename = (raw: string, ext: string): string => {
+  const base = path.basename(String(raw || '').replace(/[\0\r\n]/g, '')).trim();
+  const clean = base.replace(/[^a-zA-Z0-9._\-\s()]/g, '_').slice(0, 120);
+  if (!clean) return `desenho${ext}`;
+  return clean;
+};
 
 interface SseClient {
   id: number;
@@ -58,6 +110,109 @@ const toNum = (v: unknown, fallback = 0): number => {
 const toNonNegInt = (v: unknown, fallback = 0): number =>
   Math.max(0, Math.round(toNum(v, fallback)));
 
+const getLiberacaoMontagemDb = (opId: string) => {
+  const db = getDb();
+  const op = db
+    .prepare(
+      'SELECT id, quantidade, tipo_op, modo_liberacao_montagem FROM ordens_producao WHERE id = ?'
+    )
+    .get(opId) as
+    | {
+        id: string;
+        quantidade: number;
+        tipo_op: string | null;
+        modo_liberacao_montagem: string | null;
+      }
+    | undefined;
+
+  const modo = (op?.modo_liberacao_montagem || 'jogo_completo') as 'jogo_completo' | 'estrito_100';
+  if (!op || op.tipo_op !== 'pai_montagem') {
+    return {
+      ehMontagemPai: false,
+      modo,
+      liberada: true,
+      qtdJogosLiberados: Number(op?.quantidade || 0),
+      totalFilhas: 0,
+      filhasConcluidas: 0,
+      motivoBloqueio: null as string | null,
+    };
+  }
+
+  const filhas = db
+    .prepare('SELECT id, produto, quantidade, status FROM ordens_producao WHERE op_pai_id = ?')
+    .all(opId) as Array<{ id: string; produto: string; quantidade: number; status: string }>;
+
+  if (filhas.length === 0) {
+    return {
+      ehMontagemPai: false,
+      modo,
+      liberada: true,
+      qtdJogosLiberados: Number(op.quantidade),
+      totalFilhas: 0,
+      filhasConcluidas: 0,
+      motivoBloqueio: null as string | null,
+    };
+  }
+
+  const qtdPai = Math.max(1, Number(op.quantidade));
+  const jogosPorFilha: number[] = [];
+  const gargalos: string[] = [];
+  let filhasConcluidas = 0;
+
+  for (const f of filhas) {
+    if (f.status === 'concluido') filhasConcluidas += 1;
+    const fator = Math.max(0.0001, Number(f.quantidade) / qtdPai);
+    const ultimaEtapa = db
+      .prepare('SELECT numero_etapa FROM op_etapas WHERE op_id = ? ORDER BY numero_etapa DESC LIMIT 1')
+      .get(f.id) as { numero_etapa: number } | undefined;
+
+    let boasFin = 0;
+    if (ultimaEtapa) {
+      const boasRow = db
+        .prepare(
+          "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
+        )
+        .get(f.id, ultimaEtapa.numero_etapa) as { total: number };
+      boasFin = Number(boasRow.total || 0);
+    }
+    if (boasFin === 0 && f.status === 'concluido') {
+      boasFin = Number(f.quantidade);
+    }
+    const jogos = Math.floor(boasFin / fator);
+    jogosPorFilha.push(jogos);
+    if (jogos === 0) gargalos.push(`${f.id} (${f.produto})`);
+  }
+
+  const qtdJogos = Math.min(Number(op.quantidade), ...jogosPorFilha);
+  if (modo === 'estrito_100') {
+    const liberada = filhasConcluidas === filhas.length;
+    return {
+      ehMontagemPai: true,
+      modo,
+      liberada,
+      qtdJogosLiberados: liberada ? Number(op.quantidade) : 0,
+      totalFilhas: filhas.length,
+      filhasConcluidas,
+      motivoBloqueio: liberada
+        ? null
+        : `Montagem Final bloqueada (Modo Estrito 100%): ${filhasConcluidas}/${filhas.length} OPs filhas concluídas.`,
+    };
+  }
+
+  const liberada = qtdJogos > 0;
+  return {
+    ehMontagemPai: true,
+    modo,
+    liberada,
+    qtdJogosLiberados: qtdJogos,
+    totalFilhas: filhas.length,
+    filhasConcluidas,
+    motivoBloqueio: liberada
+      ? null
+      : `Aguardando 1º jogo completo das OPs filhas para liberar montagem (${gargalos.slice(0, 3).join(', ')}).`,
+  };
+};
+
 const getLimiteMaximoApontamentoDb = (
   opId: string,
   numeroEtapa: number,
@@ -76,15 +231,32 @@ const getLimiteMaximoApontamentoDb = (
 
   const jaConcluidoRow = db
     .prepare(
-      "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0) + COALESCE(refugo, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND id != ?"
+      "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0) + COALESCE(refugo, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado' AND id != ?"
     )
     .get(opId, numeroEtapa, apontamentoId) as { total: number };
   const jaConcluido = Number(jaConcluidoRow.total || 0);
 
+  const liberacaoPai = getLiberacaoMontagemDb(opId);
+  const aplicarTetoPai = (maxBase: number, origemBase: string) => {
+    if (!liberacaoPai.ehMontagemPai) return { maximo: maxBase, origem: origemBase };
+    const saldoPelosFilhos = Math.max(0, liberacaoPai.qtdJogosLiberados - jaConcluido);
+    if (saldoPelosFilhos < maxBase) {
+      return {
+        maximo: saldoPelosFilhos,
+        origem: `Jogos completos concluídos nas OPs filhas (${liberacaoPai.qtdJogosLiberados} cj)`,
+      };
+    }
+    return { maximo: maxBase, origem: origemBase };
+  };
+
   if (idx <= 0) {
+    const { maximo, origem } = aplicarTetoPai(
+      Math.max(0, qtdOp - jaConcluido),
+      `Meta da OP (${qtdOp} peças)`
+    );
     return {
-      maximo: Math.max(0, qtdOp - jaConcluido),
-      origem: `Meta da OP (${qtdOp} peças)`,
+      maximo,
+      origem,
       etapaAnteriorNumero: null,
     };
   }
@@ -92,22 +264,26 @@ const getLimiteMaximoApontamentoDb = (
   const ant = etapas[idx - 1];
   const boasAntRow = db
     .prepare(
-      "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido'"
+      "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
     )
     .get(opId, ant.numero_etapa) as { total: number };
   const boasAnt = Number(boasAntRow.total || 0);
 
-  const limite =
+  const maxBase =
     ant.status_execucao === 'Concluída' || boasAnt > 0
       ? Math.max(0, boasAnt - jaConcluido)
       : Math.max(0, qtdOp - jaConcluido);
 
+  const origemBase =
+    boasAnt > 0
+      ? `Peças Boas Aprovadas na Etapa ${ant.numero_etapa} (${boasAnt} peças)`
+      : `Lote da OP em Fluxo Contínuo (${qtdOp} peças)`;
+
+  const { maximo, origem } = aplicarTetoPai(maxBase, origemBase);
+
   return {
-    maximo: limite,
-    origem:
-      boasAnt > 0
-        ? `Peças Boas Aprovadas na Etapa ${ant.numero_etapa} (${boasAnt} peças)`
-        : `Lote da OP em Fluxo Contínuo (${qtdOp} peças)`,
+    maximo,
+    origem,
     etapaAnteriorNumero: Number(ant.numero_etapa),
   };
 };
@@ -306,6 +482,7 @@ export const createApiRouter = (): Router => {
         role: 'admin' as UserRole,
         matricula: null,
         turno: 'Turno A',
+        trocarSenhaProximoAcesso: false,
       };
       return res.json({ accessToken: issueJwt(user), user });
     }
@@ -321,11 +498,59 @@ export const createApiRouter = (): Router => {
           role: UserRole;
           turno: string | null;
           password_hash: string;
+          trocar_senha_proximo_acesso?: number;
+          tentativas_falhas?: number;
+          bloqueado_ate?: string | null;
         }
       | undefined;
 
-    if (!row || !verifyPassword(password, row.password_hash)) {
+    if (!row) {
       return sendApiError(res, 401, 'INVALID_CREDENTIALS', 'Usuário ou senha inválidos.');
+    }
+
+    const nowMs = Date.now();
+    if (row.bloqueado_ate) {
+      const lockMs = Date.parse(row.bloqueado_ate);
+      if (!Number.isNaN(lockMs) && lockMs > nowMs) {
+        const minRest = Math.max(1, Math.ceil((lockMs - nowMs) / 60000));
+        return sendApiError(
+          res,
+          429,
+          'ACCOUNT_LOCKED',
+          `Conta temporariamente bloqueada após múltiplas tentativas inválidas. Aguarde ${minRest} min ou solicite desbloqueio ao administrador.`
+        );
+      }
+    }
+
+    if (!verifyPassword(password, row.password_hash)) {
+      const nextTentativas = Number(row.tentativas_falhas || 0) + 1;
+      const shouldLock = nextTentativas >= 5;
+      const lockUntil = shouldLock ? new Date(nowMs + 15 * 60000).toISOString() : null;
+      db.prepare(
+        'UPDATE usuarios SET tentativas_falhas = ?, bloqueado_ate = ? WHERE username = ?'
+      ).run(nextTentativas, lockUntil, row.username);
+      if (shouldLock) {
+        appendAudit(
+          db,
+          row.username,
+          'Conta Bloqueada (Segurança)',
+          `Bloqueio temporário de 15 minutos após ${nextTentativas} falhas de login.`
+        );
+      }
+      return sendApiError(
+        res,
+        shouldLock ? 429 : 401,
+        shouldLock ? 'ACCOUNT_LOCKED' : 'INVALID_CREDENTIALS',
+        shouldLock
+          ? 'Conta bloqueada por 15 minutos após 5 tentativas inválidas.'
+          : 'Usuário ou senha inválidos.'
+      );
+    }
+
+    if (Number(row.tentativas_falhas || 0) > 0 || row.bloqueado_ate) {
+      db.prepare('UPDATE usuarios SET tentativas_falhas = 0, bloqueado_ate = NULL WHERE username = ?').run(
+        row.username
+      );
     }
 
     const user = {
@@ -334,8 +559,66 @@ export const createApiRouter = (): Router => {
       role: row.role,
       matricula: row.matricula,
       turno: row.turno,
+      trocarSenhaProximoAcesso: Boolean(row.trocar_senha_proximo_acesso),
     };
     return res.json({ accessToken: issueJwt(user), user });
+  });
+
+  router.post('/auth/trocar-senha', requireAuth(), (req: AuthenticatedRequest, res) => {
+    const senhaAtual = String(req.body?.senhaAtual || '');
+    const novaSenha = String(req.body?.novaSenha || '');
+    if (novaSenha.length < 6) {
+      return sendApiError(
+        res,
+        400,
+        'PASSWORD_TOO_SHORT',
+        'A nova senha deve conter no mínimo 6 caracteres.'
+      );
+    }
+
+    const db = getDb();
+    const row = db
+      .prepare('SELECT username, name, matricula, role, turno, password_hash, ativo FROM usuarios WHERE username = ?')
+      .get(req.user!.username) as
+      | {
+          username: string;
+          name: string;
+          matricula: string | null;
+          role: UserRole;
+          turno: string | null;
+          password_hash: string;
+          ativo: number;
+        }
+      | undefined;
+
+    if (!row || !row.ativo) {
+      return sendApiError(
+        res,
+        400,
+        'ENV_PASSCODE_MANAGED',
+        'Esta conta é gerenciada pela variável de ambiente ADMIN_PASSCODE no servidor.'
+      );
+    }
+    if (!verifyPassword(senhaAtual, row.password_hash)) {
+      return sendApiError(res, 401, 'INVALID_CURRENT_PASSWORD', 'Senha atual incorreta.');
+    }
+
+    withTransactionSync(db, () => {
+      db.prepare(
+        'UPDATE usuarios SET password_hash = ?, trocar_senha_proximo_acesso = 0, tentativas_falhas = 0, bloqueado_ate = NULL WHERE username = ?'
+      ).run(hashPassword(novaSenha), row.username);
+      appendAudit(db, row.name, 'Senha Alterada pelo Usuário', `Usuário '${row.username}' atualizou sua senha.`);
+    });
+
+    const user = {
+      username: row.username,
+      name: row.name,
+      role: row.role,
+      matricula: row.matricula,
+      turno: row.turno,
+      trocarSenhaProximoAcesso: false,
+    };
+    return res.json({ ok: true, user });
   });
 
   router.get('/auth/me', requireAuth(), (req: AuthenticatedRequest, res) => {
@@ -375,7 +658,7 @@ export const createApiRouter = (): Router => {
     const db = getDb();
     const rows = db
       .prepare(
-        'SELECT username, name, matricula, role, turno, ativo, created_at FROM usuarios ORDER BY created_at'
+        'SELECT username, name, matricula, role, turno, ativo, trocar_senha_proximo_acesso, tentativas_falhas, bloqueado_ate, created_at FROM usuarios ORDER BY created_at'
       )
       .all() as Array<Record<string, unknown>>;
     res.json({
@@ -386,6 +669,9 @@ export const createApiRouter = (): Router => {
         role: String(r.role) as UserRole,
         turno: r.turno ? String(r.turno) : undefined,
         ativo: Boolean(r.ativo),
+        trocarSenhaProximoAcesso: Boolean(r.trocar_senha_proximo_acesso),
+        tentativasFalhas: Number(r.tentativas_falhas || 0),
+        bloqueadoAte: r.bloqueado_ate ? String(r.bloqueado_ate) : null,
       })),
     });
   });
@@ -484,6 +770,76 @@ export const createApiRouter = (): Router => {
 
     return res.json({ ok: true });
   });
+
+  router.post(
+    '/usuarios/:username/reset-senha',
+    requireAuth(['admin']),
+    (req: AuthenticatedRequest, res) => {
+      const targetUsername = String(req.params.username || '').trim();
+      const novaSenha = String(req.body?.novaSenha || '');
+      const exigirTroca = req.body?.trocarNoProximoAcesso !== false;
+
+      if (novaSenha.length < 6) {
+        return sendApiError(
+          res,
+          400,
+          'PASSWORD_TOO_SHORT',
+          'Informe uma senha temporária com no mínimo 6 caracteres.'
+        );
+      }
+
+      const db = getDb();
+      const target = db
+        .prepare('SELECT username FROM usuarios WHERE username = ?')
+        .get(targetUsername);
+      if (!target) {
+        return sendApiError(res, 404, 'USER_NOT_FOUND', 'Usuário não encontrado.');
+      }
+
+      withTransactionSync(db, () => {
+        db.prepare(
+          'UPDATE usuarios SET password_hash = ?, trocar_senha_proximo_acesso = ?, tentativas_falhas = 0, bloqueado_ate = NULL WHERE username = ?'
+        ).run(hashPassword(novaSenha), exigirTroca ? 1 : 0, targetUsername);
+        appendAudit(
+          db,
+          req.user!.name,
+          'Senha Redefinida (Admin)',
+          `Usuário '${targetUsername}' teve a senha redefinida.${exigirTroca ? ' Troca obrigatória no próximo acesso.' : ''}`
+        );
+      });
+
+      return res.json({ ok: true });
+    }
+  );
+
+  router.post(
+    '/usuarios/:username/desbloquear',
+    requireAuth(['admin']),
+    (req: AuthenticatedRequest, res) => {
+      const targetUsername = String(req.params.username || '').trim();
+      const db = getDb();
+      const target = db
+        .prepare('SELECT username FROM usuarios WHERE username = ?')
+        .get(targetUsername);
+      if (!target) {
+        return sendApiError(res, 404, 'USER_NOT_FOUND', 'Usuário não encontrado.');
+      }
+
+      withTransactionSync(db, () => {
+        db.prepare(
+          'UPDATE usuarios SET tentativas_falhas = 0, bloqueado_ate = NULL WHERE username = ?'
+        ).run(targetUsername);
+        appendAudit(
+          db,
+          req.user!.name,
+          'Conta Desbloqueada (Admin)',
+          `Bloqueio e contador de falhas zerados para '${targetUsername}'.`
+        );
+      });
+
+      return res.json({ ok: true });
+    }
+  );
 
   // ==================== SNAPSHOT & SSE STREAM ====================
   router.get('/snapshot', requireAuth(), (_req, res) => {
@@ -589,8 +945,8 @@ export const createApiRouter = (): Router => {
           }
 
           const op = db
-            .prepare('SELECT id, status FROM ordens_producao WHERE id = ?')
-            .get(numOp) as { id: string; status: string } | undefined;
+            .prepare('SELECT id, status, tipo_op FROM ordens_producao WHERE id = ?')
+            .get(numOp) as { id: string; status: string; tipo_op: string | null } | undefined;
           if (!op) {
             throw {
               status: 404,
@@ -623,6 +979,34 @@ export const createApiRouter = (): Router => {
               code: 'MES_ETAPA_CONCLUIDA',
               message: `⛔ A Etapa ${numeroEtapa} (${etapaAtual.descricao_etapa}) já está 100% concluída com saldo residual zero!`,
             };
+          }
+
+          if (op.tipo_op === 'pai_montagem') {
+            const lib = getLiberacaoMontagemDb(numOp);
+            if (lib.ehMontagemPai) {
+              if (!lib.liberada) {
+                throw {
+                  status: 409,
+                  code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
+                  message: `⛔ ${lib.motivoBloqueio}`,
+                };
+              }
+              if (lib.modo === 'jogo_completo') {
+                const jaApontadoRow = db
+                  .prepare(
+                    "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0) + COALESCE(refugo, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
+                  )
+                  .get(numOp, numeroEtapa) as { total: number };
+                const jaApontado = Number(jaApontadoRow.total || 0);
+                if (lib.qtdJogosLiberados <= jaApontado) {
+                  throw {
+                    status: 409,
+                    code: 'MES_MONTAGEM_SEM_SALDO_FILHAS',
+                    message: `⛔ Montagem bloqueada: você já apontou ${jaApontado} cj nesta etapa e há ${lib.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
+                  };
+                }
+              }
+            }
           }
 
           if (idx > 0 && etapas[idx - 1].status_execucao === 'Pendente') {
@@ -685,6 +1069,160 @@ export const createApiRouter = (): Router => {
       }
     }
   );
+
+  const aplicarEfeitosApontamentoDb = (
+    db: ReturnType<typeof getDb>,
+    opId: string,
+    numeroEtapa: number,
+    qtdBoas: number,
+    refugo: number,
+    actorName: string
+  ) => {
+    const totalAgora = qtdBoas + refugo;
+    const baixas: Array<{ materialId: number; nome: string; qtd: number; unidade: string }> = [];
+    if (totalAgora <= 0) {
+      return baixas;
+    }
+
+    const op = db
+      .prepare('SELECT * FROM ordens_producao WHERE id = ?')
+      .get(opId) as {
+      id: string;
+      produto: string;
+      produto_id: number | null;
+      progresso: number;
+      status: string;
+      etapa_atual: string | null;
+    };
+    const etapas = db
+      .prepare('SELECT * FROM op_etapas WHERE op_id = ? ORDER BY numero_etapa')
+      .all(opId) as Array<{
+      id: number;
+      numero_etapa: number;
+      saldo_residual: number;
+      status_execucao: string;
+    }>;
+    const etapaIdx = etapas.findIndex((e) => Number(e.numero_etapa) === Number(numeroEtapa));
+    const isPrimeira = etapaIdx === 0;
+    const isUltima = etapaIdx === etapas.length - 1;
+    const etapaUnica = etapas.length <= 1;
+
+    const reservas = db
+      .prepare('SELECT * FROM op_reservas_material WHERE op_id = ?')
+      .all(op.id) as Array<{ material_id: number }>;
+
+    let bomIdRow: { id: number } | undefined;
+    if (op.produto_id) {
+      bomIdRow = db
+        .prepare('SELECT id FROM boms WHERE produto_id = ? LIMIT 1')
+        .get(op.produto_id) as { id: number } | undefined;
+    }
+    if (!bomIdRow) {
+      bomIdRow = db
+        .prepare('SELECT id FROM boms WHERE LOWER(nome) = LOWER(?) LIMIT 1')
+        .get(op.produto) as { id: number } | undefined;
+    }
+
+    const bomItens = bomIdRow
+      ? (db
+          .prepare('SELECT material_id, quantidade_por_unidade FROM bom_itens WHERE bom_id = ?')
+          .all(bomIdRow.id) as Array<{ material_id: number | null; quantidade_por_unidade: number }>)
+      : [];
+
+    const matRows = db.prepare('SELECT * FROM materiais_estoque ORDER BY id').all() as Array<{
+      id: number;
+      nome: string;
+      categoria: string;
+      quantidade: number;
+      reservado: number;
+      unidade: string;
+    }>;
+
+    for (const mat of matRows) {
+      const deveBaixar =
+        etapaUnica ||
+        (isPrimeira && mat.categoria === 'Matéria-prima') ||
+        (isUltima && mat.categoria !== 'Matéria-prima');
+      if (!deveBaixar) continue;
+      if (!reservas.some((r) => Number(r.material_id) === Number(mat.id))) continue;
+
+      const itemBom = bomItens.find((i) => Number(i.material_id) === Number(mat.id));
+      const fator = itemBom ? Number(itemBom.quantidade_por_unidade) : 1;
+      const qtdConsumir = round3(totalAgora * fator);
+      if (qtdConsumir > 0) {
+        baixas.push({
+          materialId: Number(mat.id),
+          nome: mat.nome,
+          qtd: qtdConsumir,
+          unidade: mat.unidade || 'un',
+        });
+        const novaQtd = round3(Math.max(0, Number(mat.quantidade) - qtdConsumir));
+        const novoRes = round3(Math.max(0, Number(mat.reservado || 0) - qtdConsumir));
+        db.prepare('UPDATE materiais_estoque SET quantidade = ?, reservado = ? WHERE id = ?').run(
+          novaQtd,
+          novoRes,
+          mat.id
+        );
+        db.prepare(
+          'UPDATE op_reservas_material SET quantidade_reservada = MAX(0, ROUND(quantidade_reservada - ?, 3)) WHERE op_id = ? AND material_id = ?'
+        ).run(qtdConsumir, op.id, mat.id);
+      }
+    }
+
+    if (isUltima && qtdBoas > 0) {
+      for (const mat of matRows) {
+        if (
+          mat.categoria === 'Produtos Acabados' &&
+          (mat.nome.toLowerCase().includes(op.produto.toLowerCase()) ||
+            op.produto.toLowerCase().includes(mat.nome.toLowerCase()))
+        ) {
+          db.prepare('UPDATE materiais_estoque SET quantidade = ? WHERE id = ?').run(
+            round3(Number(mat.quantidade) + qtdBoas),
+            mat.id
+          );
+        }
+      }
+    }
+
+    if (etapaIdx !== -1) {
+      const etRow = etapas[etapaIdx];
+      const novoSaldo = Math.max(0, Number(etRow.saldo_residual) - totalAgora);
+      const novoStatusEt = novoSaldo === 0 ? 'Concluída' : 'Em Execução';
+      db.prepare('UPDATE op_etapas SET saldo_residual = ?, status_execucao = ? WHERE id = ?').run(
+        novoSaldo,
+        novoStatusEt,
+        etRow.id
+      );
+    }
+
+    const etapasPos = db
+      .prepare('SELECT status_execucao FROM op_etapas WHERE op_id = ?')
+      .all(op.id) as Array<{ status_execucao: string }>;
+    const concluidas = etapasPos.filter((e) => e.status_execucao === 'Concluída').length;
+    const totalEt = etapasPos.length;
+    const novoProg =
+      totalEt > 0
+        ? Math.round((concluidas / totalEt) * 100)
+        : Math.min(100, Number(op.progresso) + 20);
+    const todas = totalEt > 0 && concluidas === totalEt;
+    const novoStatusOp = todas ? 'concluido' : op.status;
+    const etapaAtualTxt = todas ? 'Concluída e Liberada' : op.etapa_atual;
+    db.prepare(
+      'UPDATE ordens_producao SET progresso = ?, status = ?, etapa_atual = ? WHERE id = ?'
+    ).run(novoProg, novoStatusOp, etapaAtualTxt, op.id);
+
+    if (baixas.length > 0) {
+      const resumo = baixas.map((b) => `${b.qtd} ${b.unidade} de ${b.nome}`).join(', ');
+      appendAudit(
+        db,
+        actorName,
+        'Baixa Automática (Backflush)',
+        `OP ${opId} | Etapa ${numeroEtapa} | Insumos consumidos: ${resumo}`
+      );
+    }
+
+    return baixas;
+  };
 
   router.post(
     '/apontamentos/:id/fechar',
@@ -751,6 +1289,15 @@ export const createApiRouter = (): Router => {
             };
           }
 
+          const liberacaoFechamento = getLiberacaoMontagemDb(ap.op_id);
+          if (liberacaoFechamento.ehMontagemPai && !liberacaoFechamento.liberada) {
+            throw {
+              status: 409,
+              code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
+              message: `⛔ ${liberacaoFechamento.motivoBloqueio}`,
+            };
+          }
+
           const { maximo, origem } = getLimiteMaximoApontamentoDb(
             ap.op_id,
             Number(ap.numero_etapa),
@@ -765,134 +1312,17 @@ export const createApiRouter = (): Router => {
             };
           }
 
-          const op = db
-            .prepare('SELECT * FROM ordens_producao WHERE id = ?')
-            .get(ap.op_id) as {
-            id: string;
-            produto: string;
-            produto_id: number | null;
-            progresso: number;
-            status: string;
-            etapa_atual: string | null;
-          };
-          const etapas = db
-            .prepare('SELECT * FROM op_etapas WHERE op_id = ? ORDER BY numero_etapa')
-            .all(ap.op_id) as Array<{
-            id: number;
-            numero_etapa: number;
-            saldo_residual: number;
-            status_execucao: string;
-          }>;
-          const etapaIdx = etapas.findIndex((e) => Number(e.numero_etapa) === Number(ap.numero_etapa));
-          const isPrimeira = etapaIdx === 0;
-          const isUltima = etapaIdx === etapas.length - 1;
-          const etapaUnica = etapas.length <= 1;
-
-          // Backflush Ponto de Uso
-          const reservas = db
-            .prepare('SELECT * FROM op_reservas_material WHERE op_id = ?')
-            .all(op.id) as Array<{ material_id: number }>;
-
-          let bomIdRow: { id: number } | undefined;
-          if (op.produto_id) {
-            bomIdRow = db
-              .prepare('SELECT id FROM boms WHERE produto_id = ? LIMIT 1')
-              .get(op.produto_id) as { id: number } | undefined;
-          }
-          if (!bomIdRow) {
-            bomIdRow = db
-              .prepare('SELECT id FROM boms WHERE LOWER(nome) = LOWER(?) LIMIT 1')
-              .get(op.produto) as { id: number } | undefined;
-          }
-
-          const bomItens = bomIdRow
-            ? (db
-                .prepare('SELECT material_id, quantidade_por_unidade FROM bom_itens WHERE bom_id = ?')
-                .all(bomIdRow.id) as Array<{ material_id: number | null; quantidade_por_unidade: number }>)
-            : [];
-
-          const baixas: Array<{ materialId: number; nome: string; qtd: number; unidade: string }> = [];
-          const matRows = db.prepare('SELECT * FROM materiais_estoque ORDER BY id').all() as Array<{
-            id: number;
-            nome: string;
-            categoria: string;
-            quantidade: number;
-            reservado: number;
-            unidade: string;
-          }>;
-
-          for (const mat of matRows) {
-            const deveBaixar =
-              etapaUnica ||
-              (isPrimeira && mat.categoria === 'Matéria-prima') ||
-              (isUltima && mat.categoria !== 'Matéria-prima');
-            if (!deveBaixar) continue;
-            if (!reservas.some((r) => Number(r.material_id) === Number(mat.id))) continue;
-
-            const itemBom = bomItens.find((i) => Number(i.material_id) === Number(mat.id));
-            const fator = itemBom ? Number(itemBom.quantidade_por_unidade) : 1;
-            const qtdConsumir = round3(totalAgora * fator);
-            if (qtdConsumir > 0) {
-              baixas.push({
-                materialId: Number(mat.id),
-                nome: mat.nome,
-                qtd: qtdConsumir,
-                unidade: mat.unidade || 'un',
-              });
-              const novaQtd = round3(Math.max(0, Number(mat.quantidade) - qtdConsumir));
-              const novoRes = round3(Math.max(0, Number(mat.reservado || 0) - qtdConsumir));
-              db.prepare(
-                'UPDATE materiais_estoque SET quantidade = ?, reservado = ? WHERE id = ?'
-              ).run(novaQtd, novoRes, mat.id);
-              db.prepare(
-                'UPDATE op_reservas_material SET quantidade_reservada = MAX(0, ROUND(quantidade_reservada - ?, 3)) WHERE op_id = ? AND material_id = ?'
-              ).run(qtdConsumir, op.id, mat.id);
-            }
-          }
-
-          // Entrada em Produtos Acabados ao fechar última etapa
-          if (isUltima && qtdBoas > 0) {
-            for (const mat of matRows) {
-              if (
-                mat.categoria === 'Produtos Acabados' &&
-                (mat.nome.toLowerCase().includes(op.produto.toLowerCase()) ||
-                  op.produto.toLowerCase().includes(mat.nome.toLowerCase()))
-              ) {
-                db.prepare('UPDATE materiais_estoque SET quantidade = ? WHERE id = ?').run(
-                  round3(Number(mat.quantidade) + qtdBoas),
-                  mat.id
-                );
-              }
-            }
-          }
-
-          if (etapaIdx !== -1) {
-            const etRow = etapas[etapaIdx];
-            const novoSaldo = Math.max(0, Number(etRow.saldo_residual) - totalAgora);
-            const novoStatusEt = novoSaldo === 0 ? 'Concluída' : 'Em Execução';
-            db.prepare(
-              'UPDATE op_etapas SET saldo_residual = ?, status_execucao = ? WHERE id = ?'
-            ).run(novoSaldo, novoStatusEt, etRow.id);
-          }
-
-          const etapasPos = db
-            .prepare('SELECT status_execucao FROM op_etapas WHERE op_id = ?')
-            .all(op.id) as Array<{ status_execucao: string }>;
-          const concluidas = etapasPos.filter((e) => e.status_execucao === 'Concluída').length;
-          const totalEt = etapasPos.length;
-          const novoProg =
-            totalEt > 0
-              ? Math.round((concluidas / totalEt) * 100)
-              : Math.min(100, Number(op.progresso) + 20);
-          const todas = totalEt > 0 && concluidas === totalEt;
-          const novoStatusOp = todas ? 'concluido' : op.status;
-          const etapaAtualTxt = todas ? 'Concluída e Liberada' : op.etapa_atual;
-          db.prepare(
-            'UPDATE ordens_producao SET progresso = ?, status = ?, etapa_atual = ? WHERE id = ?'
-          ).run(novoProg, novoStatusOp, etapaAtualTxt, op.id);
+          const baixas = aplicarEfeitosApontamentoDb(
+            db,
+            ap.op_id,
+            Number(ap.numero_etapa),
+            qtdBoas,
+            refugo,
+            req.user!.name
+          );
 
           db.prepare(
-            "UPDATE apontamentos_mes SET qtd_boas = ?, refugo = ?, motivo_refugo = ?, data_hora_fim = ?, status = 'Concluido' WHERE id = ?"
+            "UPDATE apontamentos_mes SET qtd_boas = ?, refugo = ?, motivo_refugo = ?, data_hora_fim = ?, status = 'Concluido', validacao_status = 'Aprovado' WHERE id = ?"
           ).run(qtdBoas, refugo, motivoRefugo, utcNowIso(), apontamentoId);
 
           appendAudit(
@@ -914,12 +1344,6 @@ export const createApiRouter = (): Router => {
               mensagem: `📦 Baixa Automática de Estoque (Backflush): ${resumo} baixados do almoxarifado!`,
               tipo: 'success',
             });
-            appendAudit(
-              db,
-              req.user!.name,
-              'Baixa Automática (Backflush)',
-              `OP ${ap.op_id} | Etapa ${ap.numero_etapa} | Insumos consumidos: ${resumo}`
-            );
           }
 
           return {
@@ -938,6 +1362,298 @@ export const createApiRouter = (): Router => {
           ok: true,
           data: result.snapshot,
           notifications: result.notifications,
+        });
+      } catch (err: unknown) {
+        if (err && typeof err === 'object' && 'code' in err && 'message' in err) {
+          const e = err as { status?: number; code: string; message: string };
+          return sendApiError(res, e.status || 409, e.code, e.message);
+        }
+        throw err;
+      }
+    }
+  );
+
+  // Fechamento Automático de Turno & Fila de Validação
+  router.post(
+    '/apontamentos/fechamento-turno',
+    requireAuth(['admin', 'producao']),
+    (req: AuthenticatedRequest, res) => {
+      const db = getDb();
+      const result = withTransactionSync(db, () => {
+        const ativos = db
+          .prepare("SELECT id, op_id, numero_etapa, operador_nome, codigo_maquina FROM apontamentos_mes WHERE status = 'Ativo'")
+          .all() as Array<{
+          id: number;
+          op_id: string;
+          numero_etapa: number;
+          operador_nome: string;
+          codigo_maquina: string;
+        }>;
+
+        const agora = utcNowIso();
+        const stmtFechar = db.prepare(
+          `UPDATE apontamentos_mes
+           SET qtd_boas = 0, refugo = 0, data_hora_fim = ?, status = 'Concluido', fechado_automaticamente = 1, validacao_status = 'Pendente'
+           WHERE id = ?`
+        );
+        for (const ap of ativos) {
+          stmtFechar.run(agora, ap.id);
+        }
+
+        appendAudit(
+          db,
+          req.user!.name,
+          'Fechamento de Fim de Turno',
+          `${ativos.length} apontamento(s) em aberto encerrado(s) automaticamente e enviado(s) para Fila de Validação.`
+        );
+
+        return {
+          qtdFechados: ativos.length,
+          snapshot: buildFullSnapshot(db),
+        };
+      });
+
+      publishAndonEvent('fechamento_turno', { qtdFechados: result.qtdFechados });
+      return res.json({
+        ok: true,
+        data: result.snapshot,
+        notifications: [
+          {
+            mensagem:
+              result.qtdFechados > 0
+                ? `🕒 Fim de turno aplicado: ${result.qtdFechados} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
+                : '🕒 Nenhum apontamento em aberto encontrado para fechamento de turno.',
+            tipo: result.qtdFechados > 0 ? 'warning' : 'success',
+          },
+        ],
+      });
+    }
+  );
+
+  router.post(
+    '/validacao/:id/aprovar',
+    requireAuth(['admin', 'producao']),
+    (req: AuthenticatedRequest, res) => {
+      const apontamentoId = toNonNegInt(req.params.id, 0);
+      const body = req.body || {};
+      const qtdBoas = Number(body.qtdBoas ?? 0);
+      const refugo = Number(body.refugo ?? 0);
+      const motivoRefugo = String(body.motivoRefugo || '').trim() || null;
+      const justificativaSupervisor = String(body.justificativaSupervisor || '').trim() || null;
+
+      if (!Number.isFinite(qtdBoas) || !Number.isFinite(refugo) || qtdBoas < 0 || refugo < 0) {
+        return sendApiError(
+          res,
+          400,
+          'MES_QTD_NEGATIVA',
+          '⛔ Quantidades de peças boas e refugos não podem ser negativas.'
+        );
+      }
+      if (refugo > 0 && !motivoRefugo) {
+        return sendApiError(
+          res,
+          422,
+          'MES_REFUGO_SEM_MOTIVO',
+          '⚠️ Informe o motivo do refugo antes de aprovar.'
+        );
+      }
+
+      const db = getDb();
+      try {
+        const result = withTransactionSync(db, () => {
+          const ap = db
+            .prepare('SELECT * FROM apontamentos_mes WHERE id = ?')
+            .get(apontamentoId) as
+            | {
+                id: number;
+                op_id: string;
+                numero_etapa: number;
+                status: string;
+                validacao_status: string;
+              }
+            | undefined;
+          if (!ap) {
+            throw { status: 404, code: 'APONTAMENTO_NAO_ENCONTRADO', message: 'Apontamento não encontrado.' };
+          }
+          if (ap.status === 'Ativo') {
+            throw { status: 409, code: 'APONTAMENTO_ATIVO', message: 'Encerre o apontamento antes de validar.' };
+          }
+          if (ap.validacao_status !== 'Pendente') {
+            throw {
+              status: 409,
+              code: 'VALIDACAO_JA_PROCESSADA',
+              message: `Este registro já possui status '${ap.validacao_status}'.`,
+            };
+          }
+
+          const totalAgora = qtdBoas + refugo;
+          if (totalAgora > 0) {
+            const liberacao = getLiberacaoMontagemDb(ap.op_id);
+            if (liberacao.ehMontagemPai && !liberacao.liberada) {
+              throw {
+                status: 409,
+                code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
+                message: `⛔ ${liberacao.motivoBloqueio}`,
+              };
+            }
+            const { maximo, origem } = getLimiteMaximoApontamentoDb(
+              ap.op_id,
+              Number(ap.numero_etapa),
+              apontamentoId
+            );
+            if (totalAgora > maximo) {
+              throw {
+                status: 409,
+                code: 'MES_TETO_EXCEDIDO',
+                message: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${maximo} peças) — ${origem}.`,
+              };
+            }
+          }
+
+          const baixas = aplicarEfeitosApontamentoDb(
+            db,
+            ap.op_id,
+            Number(ap.numero_etapa),
+            qtdBoas,
+            refugo,
+            req.user!.name
+          );
+
+          db.prepare(
+            `UPDATE apontamentos_mes
+             SET qtd_boas = ?, refugo = ?, motivo_refugo = ?, validacao_status = 'Aprovado', validado_por = ?, validado_em = ?, justificativa_supervisor = ?
+             WHERE id = ?`
+          ).run(
+            qtdBoas,
+            refugo,
+            motivoRefugo,
+            req.user!.name,
+            utcNowIso(),
+            justificativaSupervisor,
+            apontamentoId
+          );
+
+          appendAudit(
+            db,
+            req.user!.name,
+            'Apontamento Validado (Supervisor)',
+            `Apontamento #${apontamentoId} (OP ${ap.op_id} Et.${ap.numero_etapa}) APROVADO: ${qtdBoas} boas, ${refugo} refugo(s).${justificativaSupervisor ? ` Obs: ${justificativaSupervisor}` : ''}`
+          );
+
+          const notifications = [
+            {
+              mensagem: `✅ Apontamento #${apontamentoId} (OP ${ap.op_id}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
+              tipo: 'success',
+            },
+          ];
+          if (baixas.length > 0) {
+            const resumo = baixas.map((b) => `${b.qtd} ${b.unidade} de ${b.nome}`).join(', ');
+            notifications.push({
+              mensagem: `📦 Backflush aplicado na aprovação: ${resumo}.`,
+              tipo: 'success',
+            });
+          }
+
+          return { snapshot: buildFullSnapshot(db), notifications };
+        });
+
+        publishAndonEvent('validacao_aprovada', { id: apontamentoId });
+        return res.json({ ok: true, data: result.snapshot, notifications: result.notifications });
+      } catch (err: unknown) {
+        if (err && typeof err === 'object' && 'code' in err && 'message' in err) {
+          const e = err as { status?: number; code: string; message: string };
+          return sendApiError(res, e.status || 409, e.code, e.message);
+        }
+        throw err;
+      }
+    }
+  );
+
+  router.post(
+    '/validacao/:id/rejeitar',
+    requireAuth(['admin', 'producao']),
+    (req: AuthenticatedRequest, res) => {
+      const apontamentoId = toNonNegInt(req.params.id, 0);
+      const justificativaSupervisor = String(req.body?.justificativaSupervisor || '').trim();
+      if (!justificativaSupervisor) {
+        return sendApiError(
+          res,
+          422,
+          'JUSTIFICATIVA_OBRIGATORIA',
+          '⚠️ Informe a justificativa do supervisor para rejeitar o apontamento.'
+        );
+      }
+
+      const db = getDb();
+      try {
+        const snapshot = withTransactionSync(db, () => {
+          const ap = db
+            .prepare('SELECT * FROM apontamentos_mes WHERE id = ?')
+            .get(apontamentoId) as
+            | {
+                id: number;
+                op_id: string;
+                numero_etapa: number;
+                status: string;
+                validacao_status: string;
+              }
+            | undefined;
+          if (!ap) {
+            throw { status: 404, code: 'APONTAMENTO_NAO_ENCONTRADO', message: 'Apontamento não encontrado.' };
+          }
+          if (ap.status === 'Ativo') {
+            throw { status: 409, code: 'APONTAMENTO_ATIVO', message: 'Encerre o apontamento antes de validar.' };
+          }
+          if (ap.validacao_status !== 'Pendente') {
+            throw {
+              status: 409,
+              code: 'VALIDACAO_JA_PROCESSADA',
+              message: `Este registro já possui status '${ap.validacao_status}'.`,
+            };
+          }
+
+          db.prepare(
+            `UPDATE apontamentos_mes
+             SET qtd_boas = 0, refugo = 0, validacao_status = 'Rejeitado', validado_por = ?, validado_em = ?, justificativa_supervisor = ?
+             WHERE id = ?`
+          ).run(req.user!.name, utcNowIso(), justificativaSupervisor, apontamentoId);
+
+          const procRow = db
+            .prepare(
+              "SELECT COALESCE(SUM(COALESCE(qtd_boas, 0) + COALESCE(refugo, 0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
+            )
+            .get(ap.op_id, ap.numero_etapa) as { total: number };
+          const ativoRow = db
+            .prepare(
+              "SELECT 1 FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Ativo' LIMIT 1"
+            )
+            .get(ap.op_id, ap.numero_etapa);
+          if (Number(procRow.total || 0) === 0 && !ativoRow) {
+            db.prepare(
+              "UPDATE op_etapas SET status_execucao = 'Pendente' WHERE op_id = ? AND numero_etapa = ? AND status_execucao != 'Concluída'"
+            ).run(ap.op_id, ap.numero_etapa);
+          }
+
+          appendAudit(
+            db,
+            req.user!.name,
+            'Apontamento Rejeitado (Supervisor)',
+            `Apontamento #${apontamentoId} (OP ${ap.op_id} Et.${ap.numero_etapa}) REJEITADO. Justificativa: ${justificativaSupervisor}`
+          );
+
+          return buildFullSnapshot(db);
+        });
+
+        publishAndonEvent('validacao_rejeitada', { id: apontamentoId });
+        return res.json({
+          ok: true,
+          data: snapshot,
+          notifications: [
+            {
+              mensagem: `❌ Apontamento #${apontamentoId} rejeitado e registrado na auditoria.`,
+              tipo: 'warning',
+            },
+          ],
         });
       } catch (err: unknown) {
         if (err && typeof err === 'object' && 'code' in err && 'message' in err) {
@@ -1000,19 +1716,40 @@ export const createApiRouter = (): Router => {
     (req: AuthenticatedRequest, res) => {
       const idParada = toNonNegInt(req.params.id, 0);
       const opNome = String(req.body?.operadorNome || req.user!.name).trim();
+      const comentarioRetomada = String(req.body?.comentarioRetomada || '').trim() || null;
       const db = getDb();
 
       const parada = db
-        .prepare('SELECT id, codigo_maquina FROM paradas_maquina WHERE id = ?')
-        .get(idParada) as { id: number; codigo_maquina: string } | undefined;
+        .prepare('SELECT id, codigo_maquina, data_hora_inicio, status FROM paradas_maquina WHERE id = ?')
+        .get(idParada) as
+        | { id: number; codigo_maquina: string; data_hora_inicio: string; status: string }
+        | undefined;
       if (!parada) {
         return sendApiError(res, 404, 'PARADA_NAO_ENCONTRADA', 'Registro de parada não encontrado.');
       }
 
+      const paramRow = db
+        .prepare("SELECT valor FROM parametros_sistema WHERE chave = 'comentario_parada_min'")
+        .get() as { valor: string } | undefined;
+      const minMinutos = Math.max(1, Number(paramRow?.valor || 15));
+      const inicioMs = Date.parse(parada.data_hora_inicio);
+      const elapsedMin = Number.isNaN(inicioMs)
+        ? 0
+        : Math.max(0, Math.floor((Date.now() - inicioMs) / 60000));
+
+      if (elapsedMin >= minMinutos && !comentarioRetomada) {
+        return sendApiError(
+          res,
+          422,
+          'PARADA_COMENTARIO_OBRIGATORIO',
+          `⚠️ Esta parada durou ${elapsedMin} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`
+        );
+      }
+
       const snapshot = withTransactionSync(db, () => {
         db.prepare(
-          "UPDATE paradas_maquina SET status = 'Encerrada', data_hora_fim = ? WHERE id = ?"
-        ).run(utcNowIso(), idParada);
+          "UPDATE paradas_maquina SET status = 'Encerrada', data_hora_fim = ?, comentario_retomada = ? WHERE id = ?"
+        ).run(utcNowIso(), comentarioRetomada, idParada);
         db.prepare(
           "UPDATE centros_trabalho SET status = 'ativo', status_operacional = 'Ativa' WHERE codigo = ?"
         ).run(parada.codigo_maquina);
@@ -1020,7 +1757,7 @@ export const createApiRouter = (): Router => {
           db,
           req.user!.name,
           'Parada Encerrada / Retomada',
-          `Máquina: ${parada.codigo_maquina} restabelecida por ${opNome}`
+          `Máquina: ${parada.codigo_maquina} restabelecida por ${opNome}${comentarioRetomada ? ` | Comentário: ${comentarioRetomada}` : ''}`
         );
         return buildFullSnapshot(db);
       });
@@ -1075,6 +1812,114 @@ export const createApiRouter = (): Router => {
   );
 
   // ==================== PCP (OP & OS) ====================
+  const calcularReservasDiretasDb = (
+    produtoId: number | null,
+    produtoNome: string,
+    quantidade: number
+  ) => {
+    const db = getDb();
+    const bomRow =
+      (produtoId
+        ? (db.prepare('SELECT id FROM boms WHERE produto_id = ? LIMIT 1').get(produtoId) as
+            | { id: number }
+            | undefined)
+        : undefined) ||
+      (db.prepare('SELECT id FROM boms WHERE LOWER(nome) = LOWER(?) LIMIT 1').get(produtoNome) as
+        | { id: number }
+        | undefined);
+
+    if (!bomRow) {
+      return {
+        reservas: [] as Array<Record<string, unknown>>,
+        statusEstoque: 'Liberado',
+        subItens: [] as Array<{
+          componente_produto_id: number;
+          componente_produto_nome: string | null;
+          material_nome: string;
+          qtd_pecas_por_produto: number | null;
+          quantidade_por_unidade: number;
+        }>,
+      };
+    }
+
+    const itens = db
+      .prepare('SELECT * FROM bom_itens WHERE bom_id = ? ORDER BY id')
+      .all(bomRow.id) as Array<{
+      material_id: number | null;
+      material_nome: string;
+      componente_produto_id: number | null;
+      componente_produto_nome: string | null;
+      tipo_consumo: string;
+      nome_peca: string | null;
+      medida_mm: number | null;
+      perda_corte_mm: number | null;
+      qtd_pecas_por_produto: number | null;
+      quantidade_por_unidade: number;
+      unidade: string;
+    }>;
+
+    const subItens = itens
+      .filter((it) => Boolean(it.componente_produto_id))
+      .map((it) => ({
+        componente_produto_id: Number(it.componente_produto_id),
+        componente_produto_nome: it.componente_produto_nome,
+        material_nome: it.material_nome,
+        qtd_pecas_por_produto: it.qtd_pecas_por_produto,
+        quantidade_por_unidade: Number(it.quantidade_por_unidade || 1),
+      }));
+
+    const diretos = itens.filter((it) => !it.componente_produto_id);
+    const reservas: Array<Record<string, unknown>> = [];
+
+    for (const it of diretos) {
+      const qtdNec = round3(Number(it.quantidade_por_unidade) * quantidade);
+      const mat =
+        (it.material_id
+          ? (db
+              .prepare('SELECT id, quantidade, reservado, unidade FROM materiais_estoque WHERE id = ?')
+              .get(it.material_id) as
+              | { id: number; quantidade: number; reservado: number; unidade: string }
+              | undefined)
+          : undefined) ||
+        (db
+          .prepare(
+            'SELECT id, quantidade, reservado, unidade FROM materiais_estoque WHERE LOWER(nome) = LOWER(?) LIMIT 1'
+          )
+          .get(it.material_nome) as
+          | { id: number; quantidade: number; reservado: number; unidade: string }
+          | undefined);
+
+      const disp = mat
+        ? round3(Math.max(0, Number(mat.quantidade) - Number(mat.reservado || 0)))
+        : 0;
+      const atendido = disp >= qtdNec;
+      const qtdRes = round3(Math.min(qtdNec, disp));
+      const faltante = atendido ? 0 : round3(qtdNec - disp);
+      const detalhe =
+        it.tipo_consumo === 'linear_metros' && it.medida_mm
+          ? `${it.nome_peca ? `${it.nome_peca}: ` : ''}${it.qtd_pecas_por_produto || 1}x ${it.medida_mm}mm (+${it.perda_corte_mm || 0}mm corte)`
+          : `${it.quantidade_por_unidade} ${it.unidade || 'un'}/un`;
+
+      reservas.push({
+        materialId: Number(it.material_id || mat?.id || 0),
+        materialNome: it.material_nome,
+        quantidadeNecessaria: qtdNec,
+        quantidadeReservada: qtdRes,
+        unidade: it.unidade || mat?.unidade || 'un',
+        atendido,
+        faltante,
+        detalheCalculo: detalhe,
+      });
+    }
+
+    const statusEstoque =
+      reservas.length === 0 || reservas.every((r) => Boolean(r.atendido))
+        ? 'Liberado'
+        : 'Pendente de Matéria-Prima';
+
+    return { reservas, statusEstoque, subItens };
+  };
+
   router.post(
     '/ordens',
     requireAuth(['admin', 'engenheiro', 'producao']),
@@ -1093,6 +1938,8 @@ export const createApiRouter = (): Router => {
       const observacoes = body.observacoes ? String(body.observacoes).trim() : null;
       const reservas = Array.isArray(body.reservasMaterial) ? body.reservasMaterial : [];
       const statusEstoque = String(body.statusEstoque || 'Liberado').trim();
+      const modoLiberacaoMontagem =
+        body.modoLiberacaoMontagem === 'estrito_100' ? 'estrito_100' : 'jogo_completo';
 
       if (!produto) {
         return sendApiError(res, 400, 'PRODUTO_OBRIGATORIO', 'Informe o produto da OP.');
@@ -1102,7 +1949,7 @@ export const createApiRouter = (): Router => {
       if (opId) {
         const ant = db
           .prepare('SELECT * FROM ordens_producao WHERE id = ?')
-          .get(opId) as { id: string; status: string; progresso: number } | undefined;
+          .get(opId) as { id: string; status: string; progresso: number; modo_liberacao_montagem?: string } | undefined;
         if (!ant) {
           return sendApiError(res, 404, 'OP_NAO_ENCONTRADA', `OP ${opId} não encontrada.`);
         }
@@ -1156,7 +2003,7 @@ export const createApiRouter = (): Router => {
           for (const et of etapas) {
             const procRow = db
               .prepare(
-                "SELECT COALESCE(SUM(COALESCE(qtd_boas,0)+COALESCE(refugo,0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido'"
+                "SELECT COALESCE(SUM(COALESCE(qtd_boas,0)+COALESCE(refugo,0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
               )
               .get(opId, et.numero_etapa) as { total: number };
             const proc = Number(procRow.total || 0);
@@ -1181,7 +2028,7 @@ export const createApiRouter = (): Router => {
             const etFinal = etapas[etapas.length - 1];
             const boasFinRow = db
               .prepare(
-                "SELECT COALESCE(SUM(COALESCE(qtd_boas,0)),0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido'"
+                "SELECT COALESCE(SUM(COALESCE(qtd_boas,0)),0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
               )
               .get(opId, etFinal.numero_etapa) as { total: number };
             const boasFin = Number(boasFinRow.total || 0);
@@ -1199,7 +2046,7 @@ export const createApiRouter = (): Router => {
 
           db.prepare(
             `UPDATE ordens_producao
-             SET produto=?, produto_id=?, serie=?, quantidade=?, data_inicio=?, previsao_entrega=?, status=?, progresso=?, operador=?, prioridade=?, observacoes=?, status_estoque=?
+             SET produto=?, produto_id=?, serie=?, quantidade=?, data_inicio=?, previsao_entrega=?, status=?, progresso=?, operador=?, prioridade=?, observacoes=?, status_estoque=?, modo_liberacao_montagem=?
              WHERE id=?`
           ).run(
             produto,
@@ -1214,6 +2061,7 @@ export const createApiRouter = (): Router => {
             prioridade,
             observacoes,
             statusEstoque,
+            modoLiberacaoMontagem,
             opId
           );
 
@@ -1246,27 +2094,53 @@ export const createApiRouter = (): Router => {
         });
       }
 
-      // Criar nova OP
+      // Criar nova OP (com Explosão Multinível para OPs Filhas quando aplicável)
       const created = withTransactionSync(db, () => {
         const idsRows = db
           .prepare('SELECT id FROM ordens_producao')
           .all() as Array<{ id: string }>;
-        const maxNum = idsRows.reduce((acc, r) => {
-          const n = parseInt(String(r.id).replace(/\D/g, ''), 10) || 0;
+        let maxNum = idsRows.reduce((acc, r) => {
+          const m = String(r.id).match(/^OP-(\d+)$/i);
+          const n = m ? parseInt(m[1], 10) : parseInt(String(r.id).replace(/\D/g, ''), 10) || 0;
           return Math.max(acc, n);
         }, 0);
-        const nextNum = maxNum + 1;
-        const novoId = `OP-${String(nextNum).padStart(3, '0')}`;
+
+        const nextOpId = () => {
+          maxNum += 1;
+          return {
+            id: `OP-${String(maxNum).padStart(3, '0')}`,
+            des: `DES-${String(maxNum).padStart(3, '0')}`,
+          };
+        };
+
+        const prodRow = produtoId
+          ? (db
+              .prepare('SELECT id, numero_desenho FROM produtos WHERE id = ?')
+              .get(produtoId) as { id: number; numero_desenho: string | null } | undefined)
+          : undefined;
+
+        const {
+          reservas: reservasAutoPai,
+          statusEstoque: statusEstoqueAutoPai,
+          subItens,
+        } = calcularReservasDiretasDb(produtoId, produto, quantidade);
+
+        const reservasPai = reservas.length > 0 ? reservas : reservasAutoPai;
+        const statusEstoquePai = reservas.length > 0 ? statusEstoque : statusEstoqueAutoPai;
+        const tipoOpPai = subItens.length > 0 ? 'pai_montagem' : 'padrao';
+
+        const paiIdent = nextOpId();
+        const novoId = paiIdent.id;
 
         db.prepare(
           `INSERT INTO ordens_producao
-           (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
         ).run(
           novoId,
           produto,
           produtoId,
-          `DES-${String(nextNum).padStart(3, '0')}`,
+          prodRow?.numero_desenho || paiIdent.des,
           serie,
           quantidade,
           dataInicio,
@@ -1276,7 +2150,9 @@ export const createApiRouter = (): Router => {
           operador,
           prioridade,
           observacoes,
-          statusEstoque
+          statusEstoquePai,
+          tipoOpPai,
+          modoLiberacaoMontagem
         );
 
         const etapaInicial = registrarEtapasParaOp(novoId, produtoId, produto, quantidade);
@@ -1290,7 +2166,7 @@ export const createApiRouter = (): Router => {
            (op_id, material_id, material_nome, quantidade_necessaria, quantidade_reservada, unidade, atendido, faltante, detalhe_calculo)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
-        for (const r of reservas) {
+        for (const r of reservasPai) {
           const qtdRes = Math.max(0, round3(toNum(r.quantidadeReservada, 0)));
           const mId = Number(r.materialId);
           if (qtdRes > 0) {
@@ -1311,24 +2187,109 @@ export const createApiRouter = (): Router => {
           );
         }
 
+        const filhasCriadas: string[] = [];
+        let algumaPendente = statusEstoquePai !== 'Liberado';
+
+        for (const sub of subItens) {
+          const compProd = db
+            .prepare('SELECT id, nome, codigo, numero_desenho FROM produtos WHERE id = ?')
+            .get(sub.componente_produto_id) as
+            | { id: number; nome: string; codigo: string; numero_desenho: string | null }
+            | undefined;
+          const compNome = compProd?.nome || sub.componente_produto_nome || sub.material_nome;
+          const fator = Math.max(0.001, Number(sub.qtd_pecas_por_produto || sub.quantidade_por_unidade || 1));
+          const qtdFilha = Math.max(1, Math.round(quantidade * fator));
+
+          const { reservas: reservasFilha, statusEstoque: statusEstoqueFilha } =
+            calcularReservasDiretasDb(sub.componente_produto_id, compNome, qtdFilha);
+          if (statusEstoqueFilha !== 'Liberado') algumaPendente = true;
+
+          const filhaIdent = nextOpId();
+          filhasCriadas.push(filhaIdent.id);
+
+          db.prepare(
+            `INSERT INTO ordens_producao
+             (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'filha_componente', ?)`
+          ).run(
+            filhaIdent.id,
+            compNome,
+            sub.componente_produto_id,
+            compProd?.numero_desenho || filhaIdent.des,
+            compProd?.codigo || serie,
+            qtdFilha,
+            dataInicio,
+            previsaoEntrega,
+            'planejado',
+            operador,
+            prioridade,
+            `OP Filha gerada automaticamente pela ${novoId} (${produto}).`,
+            statusEstoqueFilha,
+            novoId,
+            modoLiberacaoMontagem
+          );
+
+          const etFilhaInicial = registrarEtapasParaOp(
+            filhaIdent.id,
+            sub.componente_produto_id,
+            compNome,
+            qtdFilha
+          );
+          db.prepare('UPDATE ordens_producao SET etapa_atual = ? WHERE id = ?').run(
+            etFilhaInicial,
+            filhaIdent.id
+          );
+
+          for (const rf of reservasFilha) {
+            const qtdResF = Math.max(0, round3(toNum(rf.quantidadeReservada, 0)));
+            const mIdF = Number(rf.materialId);
+            if (qtdResF > 0) {
+              db.prepare(
+                'UPDATE materiais_estoque SET reservado = ROUND(reservado + ?, 3) WHERE id = ?'
+              ).run(qtdResF, mIdF);
+            }
+            insRes.run(
+              filhaIdent.id,
+              mIdF,
+              String(rf.materialNome),
+              round3(toNum(rf.quantidadeNecessaria, 0)),
+              qtdResF,
+              String(rf.unidade || 'un'),
+              rf.atendido ? 1 : 0,
+              Math.max(0, round3(toNum(rf.faltante, 0))),
+              rf.detalheCalculo ? String(rf.detalheCalculo) : null
+            );
+          }
+        }
+
         appendAudit(
           db,
           req.user!.name,
-          'Nova OP Criada & Matéria-Prima Reservada',
-          `${novoId} - ${produto} (${quantidade} un) | Status Estoque: ${statusEstoque}`
+          filhasCriadas.length > 0
+            ? 'OP Pai + OPs Filhas Criadas (BOM Multinível)'
+            : 'Nova OP Criada & Matéria-Prima Reservada',
+          `${novoId} - ${produto} (${quantidade} un)${filhasCriadas.length > 0 ? ` | Filhas: ${filhasCriadas.join(', ')}` : ''} | Status Estoque: ${algumaPendente ? 'Pendente de Matéria-Prima' : 'Liberado'}`
         );
 
-        return { novoId, snapshot: buildFullSnapshot(db) };
+        return {
+          novoId,
+          filhasCriadas,
+          algumaPendente,
+          snapshot: buildFullSnapshot(db),
+        };
       });
 
-      publishAndonEvent('ordem_criada', { opId: created.novoId });
+      publishAndonEvent('ordem_criada', { opId: created.novoId, filhas: created.filhasCriadas });
       return res.status(201).json({
         ok: true,
         data: created.snapshot,
         notifications: [
           {
-            mensagem: `✅ Nova OP ${created.novoId} criada! ${statusEstoque === 'Liberado' ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
-            tipo: statusEstoque === 'Liberado' ? 'success' : 'warning',
+            mensagem:
+              created.filhasCriadas.length > 0
+                ? `✅ OP Pai ${created.novoId} e ${created.filhasCriadas.length} OPs filhas (${created.filhasCriadas.join(', ')}) criadas! ${!created.algumaPendente ? 'Materiais reservados.' : '⚠️ Atenção: há pendência de matéria-prima em componente.'}`
+                : `✅ Nova OP ${created.novoId} criada! ${!created.algumaPendente ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
+            tipo: !created.algumaPendente ? 'success' : 'warning',
           },
         ],
       });
@@ -1467,18 +2428,38 @@ export const createApiRouter = (): Router => {
       }
 
       const snapshot = withTransactionSync(db, () => {
-        const resRows = db
-          .prepare('SELECT material_id, quantidade_reservada FROM op_reservas_material WHERE op_id = ?')
-          .all(opId) as Array<{ material_id: number; quantidade_reservada: number }>;
-        for (const r of resRows) {
-          if (Number(r.quantidade_reservada) > 0) {
-            db.prepare(
-              'UPDATE materiais_estoque SET reservado = MAX(0, ROUND(reservado - ?, 3)) WHERE id = ?'
-            ).run(Number(r.quantidade_reservada), r.material_id);
+        const filhasRows = db
+          .prepare('SELECT id FROM ordens_producao WHERE op_pai_id = ?')
+          .all(opId) as Array<{ id: string }>;
+        const targetIds = [...filhasRows.map((f) => f.id), opId];
+
+        const stmtRes = db.prepare(
+          'SELECT material_id, quantidade_reservada FROM op_reservas_material WHERE op_id = ?'
+        );
+        const stmtUpdMat = db.prepare(
+          'UPDATE materiais_estoque SET reservado = MAX(0, ROUND(reservado - ?, 3)) WHERE id = ?'
+        );
+        const stmtDelOp = db.prepare('DELETE FROM ordens_producao WHERE id = ?');
+
+        for (const tid of targetIds) {
+          const resRows = stmtRes.all(tid) as Array<{
+            material_id: number;
+            quantidade_reservada: number;
+          }>;
+          for (const r of resRows) {
+            if (Number(r.quantidade_reservada) > 0) {
+              stmtUpdMat.run(Number(r.quantidade_reservada), r.material_id);
+            }
           }
+          stmtDelOp.run(tid);
         }
-        db.prepare('DELETE FROM ordens_producao WHERE id = ?').run(opId);
-        appendAudit(db, req.user!.name, 'OP Excluída', `${opId} - ${op.produto}`);
+
+        appendAudit(
+          db,
+          req.user!.name,
+          'OP Excluída',
+          `${opId} - ${op.produto}${filhasRows.length > 0 ? ` (+ ${filhasRows.length} OPs filhas)` : ''}`
+        );
         return buildFullSnapshot(db);
       });
 
@@ -1583,6 +2564,11 @@ export const createApiRouter = (): Router => {
       const nome = String(body.nome || '').trim();
       const codigo = String(body.codigo || '').trim();
       const categoria = String(body.categoria || '').trim();
+      const tipoItem = ['materia_prima', 'insumo', 'semiacabado', 'acabado'].includes(
+        String(body.tipoItem || 'acabado')
+      )
+        ? String(body.tipoItem || 'acabado')
+        : 'acabado';
       const spec = String(body.spec || '').trim();
 
       if (!nome || !codigo) {
@@ -1593,9 +2579,9 @@ export const createApiRouter = (): Router => {
       if (id) {
         const snapshot = withTransactionSync(db, () => {
           db.prepare(
-            'UPDATE produtos SET nome = ?, codigo = ?, categoria = ?, spec = ? WHERE id = ?'
-          ).run(nome, codigo, categoria, spec, id);
-          appendAudit(db, req.user!.name, 'Produto Atualizado', `${nome} (${codigo})`);
+            'UPDATE produtos SET nome = ?, codigo = ?, categoria = ?, tipo_item = ?, spec = ? WHERE id = ?'
+          ).run(nome, codigo, categoria, tipoItem, spec, id);
+          appendAudit(db, req.user!.name, 'Produto Atualizado', `${nome} (${codigo}) [${tipoItem}]`);
           return buildFullSnapshot(db);
         });
         return res.json({
@@ -1610,15 +2596,15 @@ export const createApiRouter = (): Router => {
       const snapshot = withTransactionSync(db, () => {
         const info = db
           .prepare(
-            'INSERT INTO produtos (nome, codigo, numero_desenho, categoria, spec, ativo) VALUES (?, ?, ?, ?, ?, 1)'
+            'INSERT INTO produtos (nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)'
           )
-          .run(nome, codigo, 'DES-000', categoria, spec);
+          .run(nome, codigo, 'DES-000', categoria, tipoItem, spec);
         const newId = Number(info.lastInsertRowid);
         db.prepare('UPDATE produtos SET numero_desenho = ? WHERE id = ?').run(
           `DES-${String(newId).padStart(3, '0')}`,
           newId
         );
-        appendAudit(db, req.user!.name, 'Novo Produto Cadastrado', `${nome} (${codigo})`);
+        appendAudit(db, req.user!.name, 'Novo Produto Cadastrado', `${nome} (${codigo}) [${tipoItem}]`);
         return buildFullSnapshot(db);
       });
 
@@ -1849,14 +2835,16 @@ export const createApiRouter = (): Router => {
 
         const insItem = db.prepare(
           `INSERT INTO bom_itens
-           (bom_id, material_id, material_nome, tipo_consumo, nome_peca, medida_mm, perda_corte_mm, qtd_pecas_por_produto, quantidade_por_unidade, unidade)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           (bom_id, material_id, material_nome, componente_produto_id, componente_produto_nome, tipo_consumo, nome_peca, medida_mm, perda_corte_mm, qtd_pecas_por_produto, quantidade_por_unidade, unidade)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         );
         for (const it of itens) {
           insItem.run(
             bomId,
             it.materialId ? Number(it.materialId) : null,
-            String(it.materialNome || ''),
+            String(it.materialNome || it.componenteProdutoNome || ''),
+            it.componenteProdutoId ? Number(it.componenteProdutoId) : null,
+            it.componenteProdutoNome ? String(it.componenteProdutoNome) : null,
             String(it.tipoConsumo || 'unitario'),
             it.nomePeca ? String(it.nomePeca) : null,
             it.medidaMm !== undefined && it.medidaMm !== null ? Number(it.medidaMm) : null,
@@ -1919,7 +2907,8 @@ export const createApiRouter = (): Router => {
       const body = req.body || {};
       const id = body.id ? Number(body.id) : null;
       const nome = String(body.nome || '').trim();
-      const capacidade = Math.max(1, toNonNegInt(body.capacidade, 10));
+      const capacidadeHorasDia = Math.max(0.5, Math.min(24, toNum(body.capacidadeHorasDia, 8)));
+      const capacidade = Math.max(1, toNonNegInt(body.capacidade, Math.round(capacidadeHorasDia * 4)));
       const eficiencia = Math.min(100, Math.max(1, toNonNegInt(body.eficiencia, 90)));
       const operador = String(body.operador || '').trim();
 
@@ -1931,9 +2920,9 @@ export const createApiRouter = (): Router => {
       if (id) {
         const snapshot = withTransactionSync(db, () => {
           db.prepare(
-            'UPDATE centros_trabalho SET nome=?, capacidade=?, eficiencia=?, operador_padrao=? WHERE id=?'
-          ).run(nome, capacidade, eficiencia, operador, id);
-          appendAudit(db, req.user!.name, 'Centro Atualizado', nome);
+            'UPDATE centros_trabalho SET nome=?, capacidade=?, capacidade_horas_dia=?, eficiencia=?, operador_padrao=? WHERE id=?'
+          ).run(nome, capacidade, capacidadeHorasDia, eficiencia, operador, id);
+          appendAudit(db, req.user!.name, 'Centro Atualizado', `${nome} (${capacidadeHorasDia}h/dia)`);
           return buildFullSnapshot(db);
         });
         return res.json({
@@ -1949,9 +2938,9 @@ export const createApiRouter = (): Router => {
           .get() as { cnt: number };
         const codigo = `M-${String(Number(cntRow.cnt) + 1).padStart(2, '0')}`;
         db.prepare(
-          "INSERT INTO centros_trabalho (codigo, nome, capacidade, eficiencia, operador_padrao, status, status_operacional) VALUES (?, ?, ?, ?, ?, 'ativo', 'Ativa')"
-        ).run(codigo, nome, capacidade, eficiencia, operador);
-        appendAudit(db, req.user!.name, 'Centro Criado', `${codigo} - ${nome}`);
+          "INSERT INTO centros_trabalho (codigo, nome, capacidade, capacidade_horas_dia, eficiencia, operador_padrao, status, status_operacional) VALUES (?, ?, ?, ?, ?, ?, 'ativo', 'Ativa')"
+        ).run(codigo, nome, capacidade, capacidadeHorasDia, eficiencia, operador);
+        appendAudit(db, req.user!.name, 'Centro Criado', `${codigo} - ${nome} (${capacidadeHorasDia}h/dia)`);
         return { codigo, snapshot: buildFullSnapshot(db) };
       });
 
@@ -2258,6 +3247,7 @@ export const createApiRouter = (): Router => {
       const db = getDb();
       const snapshot = withTransactionSync(db, () => {
         const tables = [
+          'desenhos_anexos',
           'logs_auditoria',
           'paradas_maquina',
           'apontamentos_mes',
@@ -2296,7 +3286,7 @@ export const createApiRouter = (): Router => {
 
         const produtos = Array.isArray(parsed.produtos) ? parsed.produtos : [];
         const insProd = db.prepare(
-          'INSERT OR IGNORE INTO produtos (id, nome, codigo, numero_desenho, categoria, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?)'
+          'INSERT OR IGNORE INTO produtos (id, nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const p of produtos as Array<Record<string, unknown>>) {
           insProd.run(
@@ -2305,6 +3295,7 @@ export const createApiRouter = (): Router => {
             String(p.codigo),
             p.numeroDesenho ? String(p.numeroDesenho) : null,
             p.categoria ? String(p.categoria) : null,
+            p.tipoItem ? String(p.tipoItem) : 'acabado',
             p.spec ? String(p.spec) : null,
             p.ativo === false ? 0 : 1
           );
@@ -2312,7 +3303,7 @@ export const createApiRouter = (): Router => {
 
         const centros = Array.isArray(parsed.centros) ? parsed.centros : [];
         const insCent = db.prepare(
-          'INSERT OR IGNORE INTO centros_trabalho (id, codigo, nome, capacidade, eficiencia, operador_padrao, status, status_operacional) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT OR IGNORE INTO centros_trabalho (id, codigo, nome, capacidade, capacidade_horas_dia, eficiencia, operador_padrao, status, status_operacional) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const c of centros as Array<Record<string, unknown>>) {
           insCent.run(
@@ -2320,6 +3311,9 @@ export const createApiRouter = (): Router => {
             String(c.codigo),
             String(c.nome),
             Number(c.capacidade || 10),
+            c.capacidadeHorasDia !== undefined && c.capacidadeHorasDia !== null
+              ? Number(c.capacidadeHorasDia)
+              : 8,
             Number(c.eficiencia || 90),
             String(c.operador || ''),
             String(c.status || 'ativo'),
@@ -2352,7 +3346,7 @@ export const createApiRouter = (): Router => {
           'INSERT OR IGNORE INTO boms (id, nome, produto_id, componentes_json) VALUES (?, ?, ?, ?)'
         );
         const insBomItem = db.prepare(
-          'INSERT INTO bom_itens (bom_id, material_id, material_nome, tipo_consumo, nome_peca, medida_mm, perda_corte_mm, qtd_pecas_por_produto, quantidade_por_unidade, unidade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO bom_itens (bom_id, material_id, material_nome, componente_produto_id, componente_produto_nome, tipo_consumo, nome_peca, medida_mm, perda_corte_mm, qtd_pecas_por_produto, quantidade_por_unidade, unidade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const b of boms as Array<Record<string, unknown>>) {
           insBom.run(
@@ -2367,6 +3361,8 @@ export const createApiRouter = (): Router => {
                 Number(b.id),
                 it.materialId ? Number(it.materialId) : null,
                 String(it.materialNome || ''),
+                it.componenteProdutoId ? Number(it.componenteProdutoId) : null,
+                it.componenteProdutoNome ? String(it.componenteProdutoNome) : null,
                 String(it.tipoConsumo || 'unitario'),
                 it.nomePeca ? String(it.nomePeca) : null,
                 it.medidaMm !== undefined && it.medidaMm !== null ? Number(it.medidaMm) : null,
@@ -2424,7 +3420,7 @@ export const createApiRouter = (): Router => {
 
         const ordens = Array.isArray(parsed.ordens) ? parsed.ordens : [];
         const insOp = db.prepare(
-          'INSERT OR IGNORE INTO ordens_producao (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, etapa_atual, status_estoque) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT OR IGNORE INTO ordens_producao (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, etapa_atual, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         const insEt = db.prepare(
           'INSERT INTO op_etapas (op_id, numero_etapa, descricao_etapa, codigo_maquina_padrao, tempo_ciclo_minutos, saldo_residual, status_execucao) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -2448,7 +3444,10 @@ export const createApiRouter = (): Router => {
             String(op.prioridade || 'media'),
             op.observacoes ? String(op.observacoes) : null,
             op.etapaAtual ? String(op.etapaAtual) : null,
-            String(op.statusEstoque || 'Liberado')
+            String(op.statusEstoque || 'Liberado'),
+            op.opPaiId ? String(op.opPaiId) : null,
+            op.tipoOp ? String(op.tipoOp) : 'padrao',
+            op.modoLiberacaoMontagem ? String(op.modoLiberacaoMontagem) : 'jogo_completo'
           );
           if (Array.isArray(op.etapas)) {
             for (const et of op.etapas as Array<Record<string, unknown>>) {
@@ -2524,7 +3523,7 @@ export const createApiRouter = (): Router => {
 
         const apontamentos = Array.isArray(parsed.apontamentos) ? parsed.apontamentos : [];
         const insAp = db.prepare(
-          'INSERT OR IGNORE INTO apontamentos_mes (id, op_id, numero_etapa, descricao_etapa, operador_matricula, operador_nome, codigo_maquina, qtd_boas, refugo, motivo_refugo, data_hora_inicio, data_hora_fim, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT OR IGNORE INTO apontamentos_mes (id, op_id, numero_etapa, descricao_etapa, operador_matricula, operador_nome, codigo_maquina, qtd_boas, refugo, motivo_refugo, data_hora_inicio, data_hora_fim, status, validacao_status, fechado_automaticamente, validado_por, validado_em, justificativa_supervisor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const a of apontamentos as Array<Record<string, unknown>>) {
           insAp.run(
@@ -2540,13 +3539,18 @@ export const createApiRouter = (): Router => {
             a.motivoRefugo ? String(a.motivoRefugo) : null,
             String(a.dataHoraInicio || utcNowIso()),
             a.dataHoraFim ? String(a.dataHoraFim) : null,
-            String(a.status || 'Concluido')
+            String(a.status || 'Concluido'),
+            String(a.validacaoStatus || 'Aprovado'),
+            a.fechadoAutomaticamente ? 1 : 0,
+            a.validadoPor ? String(a.validadoPor) : null,
+            a.validadoEm ? String(a.validadoEm) : null,
+            a.justificativaSupervisor ? String(a.justificativaSupervisor) : null
           );
         }
 
         const paradas = Array.isArray(parsed.paradas) ? parsed.paradas : [];
         const insPar = db.prepare(
-          'INSERT OR IGNORE INTO paradas_maquina (id, codigo_maquina, operador_matricula, operador_nome, motivo, status, data_hora_inicio, data_hora_fim, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT OR IGNORE INTO paradas_maquina (id, codigo_maquina, operador_matricula, operador_nome, motivo, status, data_hora_inicio, data_hora_fim, observacoes, comentario_retomada) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
         );
         for (const p of paradas as Array<Record<string, unknown>>) {
           insPar.run(
@@ -2558,8 +3562,21 @@ export const createApiRouter = (): Router => {
             String(p.status || 'Encerrada'),
             String(p.dataHoraInicio || utcNowIso()),
             p.dataHoraFim ? String(p.dataHoraFim) : null,
-            p.observacoes ? String(p.observacoes) : null
+            p.observacoes ? String(p.observacoes) : null,
+            p.comentarioRetomada ? String(p.comentarioRetomada) : null
           );
+        }
+
+        if (parsed.parametrosSistema && typeof parsed.parametrosSistema === 'object') {
+          const ps = parsed.parametrosSistema as Record<string, unknown>;
+          const now = utcNowIso();
+          const upParam = db.prepare(
+            'INSERT INTO parametros_sistema (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em'
+          );
+          if (ps.fimTurno) upParam.run('fim_turno', String(ps.fimTurno), now);
+          if (ps.comentarioParadaMin !== undefined) {
+            upParam.run('comentario_parada_min', String(Math.max(1, Number(ps.comentarioParadaMin || 15))), now);
+          }
         }
 
         const auditLog = Array.isArray(parsed.auditLog) ? parsed.auditLog : [];
@@ -2587,10 +3604,760 @@ export const createApiRouter = (): Router => {
     }
   );
 
+  // ==================== DESENHOS TÉCNICOS (PDF / PNG / JPEG) ====================
+  router.post(
+    '/desenhos',
+    requireAuth(['admin', 'engenheiro']),
+    (req: AuthenticatedRequest, res) => {
+      const body = req.body || {};
+      const produtoId = toNonNegInt(body.produtoId, 0);
+      const opId = body.opId ? String(body.opId).trim() : null;
+      const mimeType = String(body.mimeType || '').trim().toLowerCase();
+      const rawBase64 = String(body.conteudoBase64 || '').trim();
+      const rawFilename = String(body.nomeArquivo || '').trim();
+
+      const ext = ALLOWED_DESENHO_MIMES.get(mimeType);
+      if (!ext) {
+        return sendApiError(
+          res,
+          400,
+          'MIME_NAO_PERMITIDO',
+          'Formato não permitido. Envie apenas PDF, PNG ou JPEG.'
+        );
+      }
+      if (!produtoId || !rawBase64) {
+        return sendApiError(
+          res,
+          400,
+          'DESENHO_DADOS_INCOMPLETOS',
+          'Informe o produto e selecione um arquivo válido.'
+        );
+      }
+
+      const cleanBase64 = rawBase64.replace(/^data:[^;]+;base64,/i, '');
+      const buf = Buffer.from(cleanBase64, 'base64');
+      if (buf.length === 0 || buf.length > MAX_DESENHO_BYTES) {
+        return sendApiError(
+          res,
+          400,
+          'TAMANHO_EXCEDIDO',
+          'Arquivo vazio ou excede o limite de 10 MB.'
+        );
+      }
+      if (!validateMagicBytes(mimeType, buf)) {
+        return sendApiError(
+          res,
+          400,
+          'ARQUIVO_CORROMPIDO',
+          'A assinatura binária do arquivo não corresponde ao tipo informado (PDF/PNG/JPEG).'
+        );
+      }
+
+      const db = getDb();
+      const prod = db
+        .prepare('SELECT id, nome, numero_desenho FROM produtos WHERE id = ?')
+        .get(produtoId) as { id: number; nome: string; numero_desenho: string | null } | undefined;
+      if (!prod) {
+        return sendApiError(res, 404, 'PRODUTO_NAO_ENCONTRADO', 'Produto não encontrado.');
+      }
+      if (opId) {
+        const opRow = db.prepare('SELECT id FROM ordens_producao WHERE id = ?').get(opId);
+        if (!opRow) {
+          return sendApiError(res, 404, 'OP_NAO_ENCONTRADA', `OP ${opId} não encontrada.`);
+        }
+      }
+
+      const nomeArquivo = sanitizeDisplayFilename(rawFilename, ext);
+      const diskFileName = `${Date.now()}-${crypto.randomUUID()}${ext}`;
+      const diskPath = path.resolve(UPLOADS_DESENHOS_DIR, diskFileName);
+      if (!diskPath.startsWith(UPLOADS_DESENHOS_DIR + path.sep)) {
+        return sendApiError(res, 400, 'CAMINHO_INVALIDO', 'Caminho de arquivo inválido.');
+      }
+
+      fs.writeFileSync(diskPath, buf);
+      try {
+        const snapshot = withTransactionSync(db, () => {
+          db.prepare(
+            `INSERT INTO desenhos_anexos
+             (produto_id, op_id, nome_arquivo, mime_type, tamanho_bytes, caminho_disco, enviado_por, criado_em)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            produtoId,
+            opId,
+            nomeArquivo,
+            mimeType,
+            buf.length,
+            diskFileName,
+            req.user!.name,
+            utcNowIso()
+          );
+          appendAudit(
+            db,
+            req.user!.name,
+            'Desenho Técnico Anexado',
+            `Produto: ${prod.nome} (${prod.numero_desenho || `ID ${prod.id}`})${opId ? ` | OP: ${opId}` : ''} | Arquivo: ${nomeArquivo}`
+          );
+          return buildFullSnapshot(db);
+        });
+
+        return res.status(201).json({
+          ok: true,
+          data: snapshot,
+          notifications: [
+            {
+              mensagem: `📐 Desenho "${nomeArquivo}" anexado com sucesso a ${prod.nome}!`,
+              tipo: 'success',
+            },
+          ],
+        });
+      } catch (err) {
+        try {
+          fs.unlinkSync(diskPath);
+        } catch {
+          // ignore cleanup failure
+        }
+        throw err;
+      }
+    }
+  );
+
+  router.get('/desenhos/:id/arquivo', requireAuth(), (req, res) => {
+    const id = toNonNegInt(req.params.id, 0);
+    const db = getDb();
+    const row = db
+      .prepare('SELECT id, nome_arquivo, mime_type, caminho_disco FROM desenhos_anexos WHERE id = ?')
+      .get(id) as
+      | { id: number; nome_arquivo: string; mime_type: string; caminho_disco: string }
+      | undefined;
+
+    if (!row) {
+      return sendApiError(res, 404, 'DESENHO_NAO_ENCONTRADO', 'Desenho não encontrado.');
+    }
+
+    const resolved = path.resolve(UPLOADS_DESENHOS_DIR, path.basename(row.caminho_disco));
+    if (!resolved.startsWith(UPLOADS_DESENHOS_DIR + path.sep) || !fs.existsSync(resolved)) {
+      return sendApiError(
+        res,
+        404,
+        'ARQUIVO_DESENHO_AUSENTE',
+        'Arquivo físico do desenho não encontrado no servidor.'
+      );
+    }
+
+    const safeDisp = String(row.nome_arquivo || 'desenho').replace(/["\\\r\n]/g, '_');
+    res.setHeader('Content-Type', row.mime_type);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('Content-Disposition', `inline; filename="${safeDisp}"`);
+    return res.sendFile(resolved);
+  });
+
+  router.delete(
+    '/desenhos/:id',
+    requireAuth(['admin', 'engenheiro']),
+    (req: AuthenticatedRequest, res) => {
+      const id = toNonNegInt(req.params.id, 0);
+      const db = getDb();
+      const row = db
+        .prepare('SELECT id, nome_arquivo, caminho_disco FROM desenhos_anexos WHERE id = ?')
+        .get(id) as { id: number; nome_arquivo: string; caminho_disco: string } | undefined;
+      if (!row) {
+        return sendApiError(res, 404, 'DESENHO_NAO_ENCONTRADO', 'Desenho não encontrado.');
+      }
+
+      const snapshot = withTransactionSync(db, () => {
+        db.prepare('DELETE FROM desenhos_anexos WHERE id = ?').run(id);
+        appendAudit(
+          db,
+          req.user!.name,
+          'Desenho Técnico Excluído',
+          `Arquivo: ${row.nome_arquivo} (#${id})`
+        );
+        return buildFullSnapshot(db);
+      });
+
+      const resolved = path.resolve(UPLOADS_DESENHOS_DIR, path.basename(row.caminho_disco));
+      if (resolved.startsWith(UPLOADS_DESENHOS_DIR + path.sep) && fs.existsSync(resolved)) {
+        try {
+          fs.unlinkSync(resolved);
+        } catch {
+          // ignore unlink error
+        }
+      }
+
+      return res.json({
+        ok: true,
+        data: snapshot,
+        notifications: [{ mensagem: `🗑️ Desenho "${row.nome_arquivo}" removido.`, tipo: 'warning' }],
+      });
+    }
+  );
+
+  // ==================== PARÂMETROS OPERACIONAIS ====================
+  router.put(
+    '/sistema/parametros',
+    requireAuth(['admin']),
+    (req: AuthenticatedRequest, res) => {
+      const fimTurno = String(req.body?.fimTurno || '22:00').trim();
+      const comentarioParadaMin = toNonNegInt(req.body?.comentarioParadaMin, 15);
+      const oeeMetaPadrao =
+        req.body?.oeeMetaPadrao !== undefined
+          ? toNonNegInt(req.body?.oeeMetaPadrao, 85)
+          : undefined;
+      const retencaoBackupDias =
+        req.body?.retencaoBackupDias !== undefined
+          ? toNonNegInt(req.body?.retencaoBackupDias, 30)
+          : undefined;
+
+      if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(fimTurno)) {
+        return sendApiError(
+          res,
+          400,
+          'HORARIO_INVALIDO',
+          'Informe o horário de fim de turno no formato HH:MM (ex: 22:00).'
+        );
+      }
+      if (comentarioParadaMin < 1 || comentarioParadaMin > 1440) {
+        return sendApiError(
+          res,
+          400,
+          'MINUTOS_INVALIDOS',
+          'Informe o tempo mínimo de parada entre 1 e 1440 minutos.'
+        );
+      }
+      if (oeeMetaPadrao !== undefined && (oeeMetaPadrao < 1 || oeeMetaPadrao > 100)) {
+        return sendApiError(res, 400, 'OEE_META_INVALIDA', 'Meta de OEE deve estar entre 1 e 100%.');
+      }
+      if (
+        retencaoBackupDias !== undefined &&
+        (retencaoBackupDias < 1 || retencaoBackupDias > 365)
+      ) {
+        return sendApiError(
+          res,
+          400,
+          'RETENCAO_INVALIDA',
+          'Retenção de backups deve estar entre 1 e 365 dias.'
+        );
+      }
+
+      const db = getDb();
+      const snapshot = withTransactionSync(db, () => {
+        const now = utcNowIso();
+        const stmt = db.prepare(
+          'INSERT INTO parametros_sistema (chave, valor, atualizado_em) VALUES (?, ?, ?) ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor, atualizado_em = excluded.atualizado_em'
+        );
+        stmt.run('fim_turno', fimTurno, now);
+        stmt.run('comentario_parada_min', String(comentarioParadaMin), now);
+        if (oeeMetaPadrao !== undefined) {
+          stmt.run('oee_meta_padrao', String(oeeMetaPadrao), now);
+        }
+        if (retencaoBackupDias !== undefined) {
+          stmt.run('retencao_backup_dias', String(retencaoBackupDias), now);
+        }
+        appendAudit(
+          db,
+          req.user!.name,
+          'Parâmetros Operacionais Atualizados',
+          `Fim de Turno: ${fimTurno} | Parada >= ${comentarioParadaMin} min${oeeMetaPadrao !== undefined ? ` | Meta OEE: ${oeeMetaPadrao}%` : ''}${retencaoBackupDias !== undefined ? ` | Retenção Backup: ${retencaoBackupDias}d` : ''}`
+        );
+        return buildFullSnapshot(db);
+      });
+
+      publishAndonEvent('parametros_atualizados', { fimTurno, comentarioParadaMin });
+      return res.json({
+        ok: true,
+        data: snapshot,
+        notifications: [
+          {
+            mensagem: `⚙️ Parâmetros atualizados: Fim de Turno ${fimTurno} | Parada >= ${comentarioParadaMin} min.`,
+            tipo: 'success',
+          },
+        ],
+      });
+    }
+  );
+
+  // ==================== FASE 6: HISTÓRICO GLOBAL, RELATÓRIOS & SAÚDE ====================
+  router.get('/apontamentos/historico', requireAuth(), (req, res) => {
+    const busca = String(req.query.busca || '').trim();
+    const operador = String(req.query.operador || '').trim();
+    const maquina = String(req.query.maquina || '').trim();
+    const status = String(req.query.status || '').trim();
+    const dataInicio = String(req.query.dataInicio || '').trim();
+    const dataFim = String(req.query.dataFim || '').trim();
+    const page = Math.max(1, toNonNegInt(req.query.page, 1));
+    const pageSize = Math.max(1, Math.min(100, toNonNegInt(req.query.pageSize, 20)));
+
+    const where: string[] = [];
+    const params: Array<string | number> = [];
+
+    if (busca) {
+      const like = `%${busca.toLowerCase()}%`;
+      where.push(
+        '(LOWER(op_id) LIKE ? OR LOWER(operador_nome) LIKE ? OR LOWER(operador_matricula) LIKE ? OR LOWER(codigo_maquina) LIKE ? OR LOWER(descricao_etapa) LIKE ?)'
+      );
+      params.push(like, like, like, like, like);
+    }
+    if (operador) {
+      where.push('operador_matricula = ?');
+      params.push(operador);
+    }
+    if (maquina) {
+      where.push('codigo_maquina = ?');
+      params.push(maquina);
+    }
+    if (status) {
+      if (status === 'Pendente' || status === 'Rejeitado' || status === 'Aprovado') {
+        where.push('validacao_status = ?');
+        params.push(status);
+      } else {
+        where.push('status = ?');
+        params.push(status);
+      }
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dataInicio)) {
+      where.push('SUBSTR(data_hora_inicio, 1, 10) >= ?');
+      params.push(dataInicio);
+    }
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dataFim)) {
+      where.push('SUBSTR(data_hora_inicio, 1, 10) <= ?');
+      params.push(dataFim);
+    }
+
+    const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
+    const db = getDb();
+    const totalRow = db
+      .prepare(`SELECT COUNT(*) AS cnt FROM apontamentos_mes ${whereSql}`)
+      .get(...params) as { cnt: number };
+    const total = Number(totalRow.cnt || 0);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const safePage = Math.min(page, totalPages);
+    const offset = (safePage - 1) * pageSize;
+
+    const rows = db
+      .prepare(
+        `SELECT * FROM apontamentos_mes ${whereSql} ORDER BY id DESC LIMIT ? OFFSET ?`
+      )
+      .all(...params, pageSize, offset) as Array<Record<string, unknown>>;
+
+    return res.json({
+      items: rows.map((r) => ({
+        id: Number(r.id),
+        numOp: String(r.op_id),
+        numeroEtapa: Number(r.numero_etapa),
+        descricaoEtapa: String(r.descricao_etapa),
+        operadorMatricula: String(r.operador_matricula),
+        operadorNome: String(r.operador_nome),
+        codigoMaquina: String(r.codigo_maquina),
+        qtdBoas: r.qtd_boas !== null && r.qtd_boas !== undefined ? Number(r.qtd_boas) : null,
+        refugo: Number(r.refugo || 0),
+        motivoRefugo: r.motivo_refugo ? String(r.motivo_refugo) : undefined,
+        dataHoraInicio: String(r.data_hora_inicio),
+        dataHoraFim: r.data_hora_fim ? String(r.data_hora_fim) : undefined,
+        status: String(r.status) as 'Ativo' | 'Concluido',
+        validacaoStatus: (r.validacao_status ? String(r.validacao_status) : 'Aprovado') as
+          | 'Aprovado'
+          | 'Pendente'
+          | 'Rejeitado',
+        fechadoAutomaticamente: Boolean(r.fechado_automaticamente),
+        validadoPor: r.validado_por ? String(r.validado_por) : undefined,
+        validadoEm: r.validado_em ? String(r.validado_em) : undefined,
+        justificativaSupervisor: r.justificativa_supervisor
+          ? String(r.justificativa_supervisor)
+          : undefined,
+      })),
+      total,
+      page: safePage,
+      pageSize,
+      totalPages,
+    });
+  });
+
+  router.get(
+    '/relatorios/oee-maquinas',
+    requireAuth(['admin', 'engenheiro', 'producao']),
+    (req, res) => {
+      const snap = buildFullSnapshot(getDb());
+      const items = calcularOeePorMaquina({
+        centros: snap.centros,
+        paradas: snap.paradas,
+        apontamentos: snap.apontamentos,
+        ordens: snap.ordens,
+        metaOeePadrao: snap.parametrosSistema.oeeMetaPadrao ?? 85,
+        filtroMaquina: String(req.query.maquina || '').trim() || undefined,
+        dataInicio: String(req.query.dataInicio || '').trim() || undefined,
+        dataFim: String(req.query.dataFim || '').trim() || undefined,
+      });
+      return res.json({ items });
+    }
+  );
+
+  // ==================== FASE 7: LINHA DO TEMPO & CARGA DE MÁQUINAS (APS) ====================
+  router.get(
+    '/aps/carga-maquinas',
+    requireAuth(['admin', 'engenheiro', 'producao']),
+    (req, res) => {
+      const rawDataBase = String(req.query.dataBase || '').trim();
+      if (rawDataBase && !/^\d{4}-\d{2}-\d{2}$/.test(rawDataBase)) {
+        return sendApiError(
+          res,
+          400,
+          'DATA_INVALIDA',
+          'Informe dataBase válida no formato YYYY-MM-DD.'
+        );
+      }
+
+      const rawHorizonte = Number(req.query.horizonteDias ?? 14);
+      const horizonteDias = Number.isFinite(rawHorizonte)
+        ? Math.max(7, Math.min(60, Math.round(rawHorizonte)))
+        : 14;
+      const modo = req.query.modo === 'finita' ? 'finita' : 'infinita';
+      const incluirFinsDeSemana = String(req.query.incluirFinsDeSemana || '') === 'true';
+      const filtroMaquina = String(req.query.maquina || '').trim() || undefined;
+
+      const snap = buildFullSnapshot(getDb());
+      const resultado = calcularCargaMaquinasAPS({
+        ordens: snap.ordens,
+        centros: snap.centros,
+        dataBaseIso: rawDataBase || undefined,
+        horizonteDias,
+        modo,
+        incluirFinsDeSemana,
+        filtroMaquina,
+      });
+
+      return res.json(resultado);
+    }
+  );
+
+  router.patch(
+    '/aps/ordens/:id/cronograma',
+    requireAuth(['admin', 'producao']),
+    (req: AuthenticatedRequest, res) => {
+      const id = String(req.params.id || '').trim();
+      const body = req.body || {};
+      const dataInicio = body.dataInicio ? String(body.dataInicio).trim() : null;
+      const previsaoEntrega =
+        body.previsaoEntrega === '' || body.previsaoEntrega === null
+          ? null
+          : body.previsaoEntrega
+          ? String(body.previsaoEntrega).trim()
+          : undefined;
+      const prioridade = body.prioridade ? String(body.prioridade).trim() : undefined;
+
+      if (dataInicio && !/^\d{4}-\d{2}-\d{2}$/.test(dataInicio)) {
+        return sendApiError(
+          res,
+          400,
+          'DATA_INVALIDA',
+          'Data de início deve estar no formato YYYY-MM-DD.'
+        );
+      }
+      if (
+        previsaoEntrega !== undefined &&
+        previsaoEntrega !== null &&
+        !/^\d{4}-\d{2}-\d{2}$/.test(previsaoEntrega)
+      ) {
+        return sendApiError(
+          res,
+          400,
+          'DATA_INVALIDA',
+          'Previsão de entrega deve estar no formato YYYY-MM-DD.'
+        );
+      }
+      if (
+        prioridade !== undefined &&
+        !['baixa', 'media', 'alta', 'urgente'].includes(prioridade)
+      ) {
+        return sendApiError(
+          res,
+          400,
+          'PRIORIDADE_INVALIDA',
+          'Prioridade permitida: baixa, media, alta ou urgente.'
+        );
+      }
+
+      const db = getDb();
+      const alvo = db
+        .prepare(
+          'SELECT id, produto, data_inicio, previsao_entrega, prioridade FROM ordens_producao WHERE id = ?'
+        )
+        .get(id) as
+        | {
+            id: string;
+            produto: string;
+            data_inicio: string;
+            previsao_entrega: string | null;
+            prioridade: string;
+          }
+        | undefined;
+      if (!alvo) {
+        return sendApiError(res, 404, 'OP_NAO_ENCONTRADA', `OP ${id} não encontrada.`);
+      }
+
+      const nextDataInicio = dataInicio || alvo.data_inicio;
+      const nextPrevisao =
+        previsaoEntrega !== undefined ? previsaoEntrega : alvo.previsao_entrega;
+      const nextPrioridade = prioridade || alvo.prioridade || 'media';
+
+      const snapshot = withTransactionSync(db, () => {
+        db.prepare(
+          'UPDATE ordens_producao SET data_inicio = ?, previsao_entrega = ?, prioridade = ? WHERE id = ?'
+        ).run(nextDataInicio, nextPrevisao, nextPrioridade, id);
+
+        appendAudit(
+          db,
+          req.user!.name,
+          'OP Reagendada (APS)',
+          `${id} (${alvo.produto}) | Início: ${nextDataInicio} | Entrega: ${nextPrevisao || '-'} | Prioridade: ${nextPrioridade}`
+        );
+        return buildFullSnapshot(db);
+      });
+
+      publishAndonEvent('ordem_atualizada', { opId: id });
+      return res.json({
+        ok: true,
+        data: snapshot,
+        notifications: [
+          {
+            mensagem: `📅 Cronograma da OP ${id} atualizado (${nextDataInicio} · ${nextPrioridade.toUpperCase()})!`,
+            tipo: 'success',
+          },
+        ],
+      });
+    }
+  );
+
+  router.get(
+    '/relatorios/pareto-paradas',
+    requireAuth(['admin', 'engenheiro', 'producao']),
+    (req, res) => {
+      const snap = buildFullSnapshot(getDb());
+      const items = calcularParetoParadas({
+        paradas: snap.paradas,
+        filtroMaquina: String(req.query.maquina || '').trim() || undefined,
+        dataInicio: String(req.query.dataInicio || '').trim() || undefined,
+        dataFim: String(req.query.dataFim || '').trim() || undefined,
+      });
+      return res.json({ items });
+    }
+  );
+
+  router.get(
+    '/relatorios/aging-ops',
+    requireAuth(['admin', 'engenheiro', 'producao']),
+    (req, res) => {
+      const snap = buildFullSnapshot(getDb());
+      const apenasAbertas = String(req.query.apenasAbertas || '') === 'true';
+      const items = calcularAgingOps({
+        ordens: snap.ordens,
+        apontamentos: snap.apontamentos,
+        apenasAbertas,
+      });
+      return res.json({ items });
+    }
+  );
+
+  router.get(
+    '/relatorios/produtividade',
+    requireAuth(['admin', 'engenheiro', 'producao']),
+    (req, res) => {
+      const snap = buildFullSnapshot(getDb());
+      const items = calcularProdutividadeOperadores({
+        operadores: snap.operadores,
+        apontamentos: snap.apontamentos,
+        filtroOperador: String(req.query.operador || '').trim() || undefined,
+        filtroMaquina: String(req.query.maquina || '').trim() || undefined,
+        dataInicio: String(req.query.dataInicio || '').trim() || undefined,
+        dataFim: String(req.query.dataFim || '').trim() || undefined,
+      });
+      return res.json({ items });
+    }
+  );
+
+  const buildSaudeInfo = (db: ReturnType<typeof getDb>) => {
+    const dbSizeBytes = fs.existsSync(DB_PATH) ? fs.statSync(DB_PATH).size : 0;
+    const walPath = `${DB_PATH}-wal`;
+    const walSizeBytes = fs.existsSync(walPath) ? fs.statSync(walPath).size : 0;
+
+    const desenhosBytesRow = db
+      .prepare('SELECT COALESCE(SUM(tamanho_bytes), 0) AS total FROM desenhos_anexos')
+      .get() as { total: number };
+    const backupsBytesRow = db
+      .prepare('SELECT COALESCE(SUM(tamanho_bytes), 0) AS total FROM backups_historico')
+      .get() as { total: number };
+
+    const totalOrdens = Number(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM ordens_producao').get() as { cnt: number }).cnt
+    );
+    const totalApontamentos = Number(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM apontamentos_mes').get() as { cnt: number }).cnt
+    );
+    const totalParadas = Number(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM paradas_maquina').get() as { cnt: number }).cnt
+    );
+    const totalAuditoria = Number(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM logs_auditoria').get() as { cnt: number }).cnt
+    );
+
+    const paramRows = db
+      .prepare('SELECT chave, valor FROM parametros_sistema')
+      .all() as Array<{ chave: string; valor: string }>;
+    const pMap = new Map(paramRows.map((p) => [p.chave, p.valor]));
+    const retencaoBackupDias = Math.max(
+      1,
+      Math.min(365, Number(pMap.get('retencao_backup_dias') || 30))
+    );
+    const oeeMetaPadrao = Math.max(1, Math.min(100, Number(pMap.get('oee_meta_padrao') || 85)));
+
+    const backupRows = db
+      .prepare('SELECT * FROM backups_historico ORDER BY id DESC LIMIT 50')
+      .all() as Array<Record<string, unknown>>;
+    const backups = backupRows.map((b) => ({
+      id: Number(b.id),
+      arquivoNome: String(b.arquivo_nome),
+      tamanhoBytes: Number(b.tamanho_bytes),
+      tipo: String(b.tipo) as 'automatico' | 'manual',
+      criadoPor: String(b.criado_por),
+      criadoEm: String(b.criado_em),
+    }));
+
+    const ultimoBackupEm = backups[0]?.criadoEm || null;
+    const horasDesdeUltimoBackup = ultimoBackupEm
+      ? Math.round(((Date.now() - Date.parse(ultimoBackupEm)) / 3600000) * 10) / 10
+      : null;
+    const alertaSemBackup24h =
+      ultimoBackupEm === null || (horasDesdeUltimoBackup !== null && horasDesdeUltimoBackup >= 24);
+
+    return {
+      dbSizeBytes,
+      walSizeBytes,
+      desenhosBytes: Number(desenhosBytesRow.total || 0),
+      backupsTotalBytes: Number(backupsBytesRow.total || 0),
+      totalOrdens,
+      totalApontamentos,
+      totalParadas,
+      totalAuditoria,
+      uptimeSeconds: Math.floor(process.uptime()),
+      ultimoBackupEm,
+      horasDesdeUltimoBackup,
+      alertaSemBackup24h,
+      retencaoBackupDias,
+      oeeMetaPadrao,
+      backups,
+    };
+  };
+
+  router.get(
+    '/sistema/saude',
+    requireAuth(['admin', 'producao']),
+    (_req, res) => {
+      const db = getDb();
+      return res.json(buildSaudeInfo(db));
+    }
+  );
+
+  router.post(
+    '/sistema/backup-automatico',
+    requireAuth(['admin']),
+    (req: AuthenticatedRequest, res) => {
+      const tipo = req.body?.tipo === 'automatico' ? 'automatico' : 'manual';
+      const db = getDb();
+      const stamp = new Date()
+        .toISOString()
+        .replace(/[-:T]/g, '')
+        .slice(0, 15);
+      const fileName = `fabrica_pro_${stamp}_${crypto.randomUUID().slice(0, 6)}.db`;
+      const targetPath = path.resolve(BACKUPS_DIR, fileName);
+
+      if (!targetPath.startsWith(BACKUPS_DIR + path.sep)) {
+        return sendApiError(res, 400, 'CAMINHO_INVALIDO', 'Caminho de backup inválido.');
+      }
+
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE);');
+      fs.copyFileSync(DB_PATH, targetPath);
+      const tamanhoBytes = fs.statSync(targetPath).size;
+
+      const retRow = db
+        .prepare("SELECT valor FROM parametros_sistema WHERE chave = 'retencao_backup_dias'")
+        .get() as { valor?: string } | undefined;
+      const retencaoDias = Math.max(1, Math.min(365, Number(retRow?.valor || 30)));
+      const cutoffIso = new Date(Date.now() - retencaoDias * 86400000).toISOString();
+
+      const oldBackups = db
+        .prepare('SELECT id, arquivo_nome FROM backups_historico WHERE criado_em < ?')
+        .all(cutoffIso) as Array<{ id: number; arquivo_nome: string }>;
+
+      withTransactionSync(db, () => {
+        db.prepare(
+          'INSERT INTO backups_historico (arquivo_nome, tamanho_bytes, tipo, criado_por, criado_em) VALUES (?, ?, ?, ?, ?)'
+        ).run(fileName, tamanhoBytes, tipo, req.user!.name, utcNowIso());
+
+        if (oldBackups.length > 0) {
+          db.prepare('DELETE FROM backups_historico WHERE criado_em < ?').run(cutoffIso);
+        }
+
+        appendAudit(
+          db,
+          req.user!.name,
+          'Backup Físico SQLite Gerado',
+          `Arquivo: ${fileName} (${Math.round(tamanhoBytes / 1024)} KB) | Retenção: ${retencaoDias}d`
+        );
+      });
+
+      for (const old of oldBackups) {
+        const oldPath = path.resolve(BACKUPS_DIR, path.basename(old.arquivo_nome));
+        if (oldPath.startsWith(BACKUPS_DIR + path.sep) && fs.existsSync(oldPath)) {
+          try {
+            fs.unlinkSync(oldPath);
+          } catch {
+            // ignore unlink cleanup error
+          }
+        }
+      }
+
+      return res.status(201).json({
+        ok: true,
+        saude: buildSaudeInfo(db),
+        notifications: [
+          {
+            mensagem: `💾 Backup físico "${fileName}" gerado no servidor (${Math.round(tamanhoBytes / 1024)} KB)!`,
+            tipo: 'success',
+          },
+        ],
+      });
+    }
+  );
+
+  router.get('/sistema/backups/:id/download', requireAuth(['admin']), (req, res) => {
+    const id = toNonNegInt(req.params.id, 0);
+    const db = getDb();
+    const row = db
+      .prepare('SELECT arquivo_nome FROM backups_historico WHERE id = ?')
+      .get(id) as { arquivo_nome: string } | undefined;
+    if (!row) {
+      return sendApiError(res, 404, 'BACKUP_NAO_ENCONTRADO', 'Backup não encontrado.');
+    }
+    const safeName = path.basename(row.arquivo_nome);
+    const resolved = path.resolve(BACKUPS_DIR, safeName);
+    if (!resolved.startsWith(BACKUPS_DIR + path.sep) || !fs.existsSync(resolved)) {
+      return sendApiError(res, 404, 'ARQUIVO_BACKUP_AUSENTE', 'Arquivo físico de backup ausente.');
+    }
+
+    res.setHeader('Content-Type', 'application/octet-stream');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+    return res.sendFile(resolved);
+  });
+
   router.post('/sistema/reset', requireAuth(['admin']), (req: AuthenticatedRequest, res) => {
     const db = getDb();
+    const desenhosPaths = db
+      .prepare('SELECT caminho_disco FROM desenhos_anexos')
+      .all() as Array<{ caminho_disco: string }>;
     const snapshot = withTransactionSync(db, () => {
       const tables = [
+        'desenhos_anexos',
         'logs_auditoria',
         'paradas_maquina',
         'apontamentos_mes',
@@ -2621,6 +4388,17 @@ export const createApiRouter = (): Router => {
       );
       return buildFullSnapshot(db);
     });
+
+    for (const d of desenhosPaths) {
+      const resolved = path.resolve(UPLOADS_DESENHOS_DIR, path.basename(d.caminho_disco));
+      if (resolved.startsWith(UPLOADS_DESENHOS_DIR + path.sep) && fs.existsSync(resolved)) {
+        try {
+          fs.unlinkSync(resolved);
+        } catch {
+          // ignore
+        }
+      }
+    }
 
     publishAndonEvent('sistema_reset', {});
     return res.json({

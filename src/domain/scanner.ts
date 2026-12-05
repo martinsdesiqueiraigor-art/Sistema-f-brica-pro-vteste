@@ -110,8 +110,8 @@ export const parseScanCode = (
     if (op) return { kind: 'op', opId: resolveOpId(op, context.ordens), raw };
   }
 
-  // 3. OP + Etapa direto (ex: OP-001:10 ou OP-001#10)
-  const opEtapaMatch = upper.match(/^(OP-\d+)[:#](\d+)$/i);
+  // 3. OP + Etapa direto (ex: OP-001:10, OP-001-F1#10)
+  const opEtapaMatch = upper.match(/^(OP-[A-Z0-9-]+)[:#](\d+)$/i);
   if (opEtapaMatch) {
     const numEt = parseInt(opEtapaMatch[2], 10);
     if (Number.isFinite(numEt) && numEt > 0) {
@@ -124,9 +124,9 @@ export const parseScanCode = (
     }
   }
 
-  // 4. Código direto de OP (ex: OP-001)
+  // 4. Código direto de OP (ex: OP-001 ou OP-001-F1)
   const opMatch = context.ordens.find((o) => o.id.toUpperCase() === upper);
-  if (opMatch || /^OP-\d+$/i.test(upper)) {
+  if (opMatch || /^OP-[A-Z0-9-]+$/i.test(upper)) {
     return { kind: 'op', opId: resolveOpId(upper, context.ordens), raw };
   }
 

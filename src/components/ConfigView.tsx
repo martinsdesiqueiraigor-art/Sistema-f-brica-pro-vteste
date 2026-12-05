@@ -14,14 +14,38 @@ import {
   LogOut,
   Users,
   Database,
+  QrCode,
+  Wrench,
+  ClipboardList,
+  Clock,
+  KeyRound,
+  Unlock,
+  Lock,
 } from 'lucide-react';
-import { OperadorMES, UsuarioApp } from '../types';
+import {
+  CentroTrabalho,
+  OperadorMES,
+  OrdemProducao,
+  ParametrosSistema,
+  UsuarioApp,
+} from '../types';
 import { apiClient, UsuarioSistemaDTO } from '../services';
+import { QrLabelsModal } from './modals/QrLabelsModal';
 
 interface Props {
   usuario: UsuarioApp;
   backendMode: 'checking' | 'online' | 'offline';
   operadores: OperadorMES[];
+  centros?: CentroTrabalho[];
+  ordens?: OrdemProducao[];
+  parametrosSistema?: ParametrosSistema;
+  onSalvarParametros?: (
+    fimTurno: string,
+    comentarioParadaMin: number,
+    oeeMetaPadrao?: number,
+    retencaoBackupDias?: number
+  ) => Promise<boolean | void> | void;
+  onAbrirTrocarSenha?: () => void;
   onMudarUsuario: (novo: UsuarioApp) => void;
   onLogout: () => void;
   onNotify: (mensagem: string, tipo?: 'success' | 'warning' | 'error') => void;
@@ -36,6 +60,11 @@ export const ConfigView: React.FC<Props> = ({
   usuario,
   backendMode,
   operadores,
+  centros = [],
+  ordens = [],
+  parametrosSistema,
+  onSalvarParametros,
+  onAbrirTrocarSenha,
   onMudarUsuario,
   onLogout,
   onNotify,
@@ -57,9 +86,37 @@ export const ConfigView: React.FC<Props> = ({
   const [novoTurno, setNovoTurno] = useState('Turno A');
   const [novaSenha, setNovaSenha] = useState('');
   const [salvandoUsuario, setSalvandoUsuario] = useState(false);
+  const [qrModalModo, setQrModalModo] = useState<'operadores' | 'maquinas' | 'ordens' | null>(null);
+  const [fimTurnoInput, setFimTurnoInput] = useState(parametrosSistema?.fimTurno || '22:00');
+  const [comentarioMinInput, setComentarioMinInput] = useState(
+    parametrosSistema?.comentarioParadaMin ?? 15
+  );
+  const [oeeMetaInput, setOeeMetaInput] = useState(parametrosSistema?.oeeMetaPadrao ?? 85);
+  const [retencaoBackupInput, setRetencaoBackupInput] = useState(
+    parametrosSistema?.retencaoBackupDias ?? 30
+  );
+  const [salvandoParametros, setSalvandoParametros] = useState(false);
+
+  const [resetAlvoUsername, setResetAlvoUsername] = useState<string | null>(null);
+  const [resetNovaSenha, setResetNovaSenha] = useState('');
+  const [resetExigirTroca, setResetExigirTroca] = useState(true);
+  const [salvandoReset, setSalvandoReset] = useState(false);
+
+  useEffect(() => {
+    if (parametrosSistema) {
+      setFimTurnoInput(parametrosSistema.fimTurno);
+      setComentarioMinInput(parametrosSistema.comentarioParadaMin);
+      setOeeMetaInput(parametrosSistema.oeeMetaPadrao ?? 85);
+      setRetencaoBackupInput(parametrosSistema.retencaoBackupDias ?? 30);
+    }
+  }, [parametrosSistema]);
 
   const isOnline = backendMode === 'online';
   const isAdmin = usuario.role === 'admin';
+  const podeGerarQr =
+    usuario.role === 'admin' ||
+    usuario.role === 'engenheiro' ||
+    (isOnline && usuario.role === 'producao');
 
   const carregarUsuarios = async () => {
     if (!isOnline || !isAdmin) return;
@@ -120,6 +177,43 @@ export const ConfigView: React.FC<Props> = ({
       await carregarUsuarios();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao atualizar usuário.', 'error');
+    }
+  };
+
+  const handleDesbloquearUsuario = async (u: UsuarioSistemaDTO) => {
+    try {
+      await apiClient.desbloquearUsuario(u.username);
+      onNotify(`🔓 Conta "${u.username}" desbloqueada com sucesso.`, 'success');
+      await carregarUsuarios();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao desbloquear usuário.', 'error');
+    }
+  };
+
+  const handleConfirmarResetSenha = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!resetAlvoUsername) return;
+    if (resetNovaSenha.length < 6) {
+      onNotify('Informe uma senha temporária com no mínimo 6 caracteres.', 'warning');
+      return;
+    }
+    setSalvandoReset(true);
+    try {
+      await apiClient.resetSenhaUsuario(resetAlvoUsername, {
+        novaSenha: resetNovaSenha,
+        trocarNoProximoAcesso: resetExigirTroca,
+      });
+      onNotify(
+        `🔑 Senha de "${resetAlvoUsername}" redefinida.${resetExigirTroca ? ' Troca exigida no próximo acesso.' : ''}`,
+        'success'
+      );
+      setResetAlvoUsername(null);
+      setResetNovaSenha('');
+      await carregarUsuarios();
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Erro ao redefinir senha.', 'error');
+    } finally {
+      setSalvandoReset(false);
     }
   };
 
@@ -259,14 +353,26 @@ export const ConfigView: React.FC<Props> = ({
                 Logado como <strong>{usuario.username}</strong> ({usuario.role}). Permissões validadas no servidor.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onLogout}
-              className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-            >
-              <LogOut className="w-3.5 h-3.5" />
-              <span>Encerrar Sessão / Trocar Conta</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+              {onAbrirTrocarSenha && (
+                <button
+                  type="button"
+                  onClick={onAbrirTrocarSenha}
+                  className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <KeyRound className="w-3.5 h-3.5 text-amber-500" />
+                  <span>Alterar Minha Senha</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onLogout}
+                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Encerrar Sessão / Trocar Conta</span>
+              </button>
+            </div>
           </div>
 
           {isAdmin && (
@@ -401,38 +507,121 @@ export const ConfigView: React.FC<Props> = ({
                     Nenhum usuário gravado no SQLite (login via ADMIN_PASSCODE ativo).
                   </p>
                 ) : (
-                  <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
-                    {usuariosSistema.map((u) => (
-                      <div
-                        key={u.username}
-                        className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex items-center justify-between gap-2 text-xs"
+                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
+                    {resetAlvoUsername && (
+                      <form
+                        onSubmit={handleConfirmarResetSenha}
+                        className="p-3 rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50/80 dark:bg-amber-950/30 space-y-2.5 text-xs"
                       >
-                        <div className="min-w-0">
-                          <div className="font-bold text-slate-800 dark:text-slate-100 truncate">
-                            {u.name}{' '}
-                            <span className="font-mono text-slate-400 font-normal">
-                              @{u.username}
-                            </span>
+                        <div className="font-bold text-slate-800 dark:text-slate-100 flex items-center justify-between">
+                          <span>Redefinir senha de @{resetAlvoUsername}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setResetAlvoUsername(null);
+                              setResetNovaSenha('');
+                            }}
+                            className="text-[11px] text-slate-500 hover:underline cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </div>
+                        <div className="flex flex-col sm:flex-row gap-2">
+                          <input
+                            type="password"
+                            value={resetNovaSenha}
+                            onChange={(e) => setResetNovaSenha(e.target.value)}
+                            placeholder="Senha temporária (mín. 6 caracteres)"
+                            required
+                            className="flex-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
+                          />
+                          <button
+                            type="submit"
+                            disabled={salvandoReset}
+                            className="px-3 py-1.5 rounded-md bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs cursor-pointer"
+                          >
+                            {salvandoReset ? 'Salvando...' : 'Aplicar'}
+                          </button>
+                        </div>
+                        <label className="flex items-center gap-1.5 text-[11px] text-slate-600 dark:text-slate-300 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={resetExigirTroca}
+                            onChange={(e) => setResetExigirTroca(e.target.checked)}
+                            className="rounded border-slate-300"
+                          />
+                          <span>Exigir troca obrigatória de senha no próximo login</span>
+                        </label>
+                      </form>
+                    )}
+
+                    {usuariosSistema.map((u) => {
+                      const lockMs = u.bloqueadoAte ? Date.parse(u.bloqueadoAte) : 0;
+                      const bloqueado = Boolean(lockMs && lockMs > Date.now());
+                      const temFalhas = (u.tentativasFalhas ?? 0) > 0;
+                      return (
+                        <div
+                          key={u.username}
+                          className="p-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800 dark:text-slate-100 truncate flex items-center gap-1.5">
+                              <span>{u.name}</span>
+                              <span className="font-mono text-slate-400 font-normal">
+                                @{u.username}
+                              </span>
+                              {bloqueado && (
+                                <span className="text-[10px] font-bold text-red-600 flex items-center gap-0.5">
+                                  <Lock className="w-3 h-3" /> Bloqueado
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[11px] text-slate-500 uppercase font-mono">
+                              {u.role}
+                              {u.matricula ? ` • Matrícula #${u.matricula}` : ''}
+                              {u.turno ? ` • ${u.turno}` : ''}
+                              {u.trocarSenhaProximoAcesso ? ' • Troca pendente' : ''}
+                              {temFalhas && !bloqueado ? ` • ${u.tentativasFalhas} falha(s)` : ''}
+                            </div>
                           </div>
-                          <div className="text-[11px] text-slate-500 uppercase font-mono">
-                            {u.role}
-                            {u.matricula ? ` • Matrícula #${u.matricula}` : ''}
-                            {u.turno ? ` • ${u.turno}` : ''}
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {(bloqueado || temFalhas) && (
+                              <button
+                                type="button"
+                                onClick={() => void handleDesbloquearUsuario(u)}
+                                className="px-2 py-1 rounded-md border border-amber-300 dark:border-amber-700 text-amber-700 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/40 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                              >
+                                <Unlock className="w-3 h-3" />
+                                <span>Desbloquear</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setResetAlvoUsername(u.username);
+                                setResetNovaSenha('');
+                                setResetExigirTroca(true);
+                              }}
+                              className="px-2 py-1 rounded-md border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <KeyRound className="w-3 h-3" />
+                              <span>Resetar Senha</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleAlternarAtivoUsuario(u)}
+                              className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
+                                u.ativo
+                                  ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
+                                  : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
+                              }`}
+                            >
+                              {u.ativo ? 'Ativo' : 'Inativo'}
+                            </button>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void handleAlternarAtivoUsuario(u)}
-                          className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer ${
-                            u.ativo
-                              ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                              : 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300'
-                          }`}
-                        >
-                          {u.ativo ? 'Ativo' : 'Inativo'}
-                        </button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -498,6 +687,165 @@ export const ConfigView: React.FC<Props> = ({
         </div>
       </div>
 
+      {/* Central Administrativa de Etiquetas & Crachás QR */}
+      {podeGerarQr && (
+        <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-2">
+                <QrCode className="w-4 h-4 text-amber-500" />
+                <span>Central de Etiquetas & Crachás QR (Administração / PCP)</span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Gere e imprima crachás de operadores, placas de postos/máquinas (Andon) e etiquetas de OPs para leitura no chão de fábrica.
+              </p>
+            </div>
+            <span className="text-[11px] font-mono text-slate-500 dark:text-slate-400 shrink-0">
+              {operadores.length} oper. · {centros.length} máq. · {ordens.length} OPs
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+            <button
+              type="button"
+              onClick={() => setQrModalModo('operadores')}
+              className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Users className="w-4 h-4 text-amber-600" />
+              <span>Crachás de Operadores</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setQrModalModo('maquinas')}
+              className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <Wrench className="w-4 h-4 text-emerald-600" />
+              <span>Etiquetas de Máquinas</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setQrModalModo('ordens')}
+              className="px-4 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
+            >
+              <ClipboardList className="w-4 h-4 text-blue-600" />
+              <span>Etiquetas de OPs & Etapas</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Parâmetros Operacionais (Turno & Andon) */}
+      {isAdmin && onSalvarParametros && (
+        <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div className="flex items-center gap-2 pb-2 border-b border-slate-200 dark:border-slate-800">
+            <Clock className="w-4 h-4 text-amber-500" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                Parâmetros Operacionais (Fim de Turno & Paradas Andon)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Defina o horário padrão de encerramento de turno e o limite de minutos para comentário obrigatório na retomada de máquina.
+              </p>
+            </div>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSalvandoParametros(true);
+              try {
+                await onSalvarParametros(
+                  fimTurnoInput,
+                  Math.max(1, comentarioMinInput),
+                  Math.max(1, Math.min(100, oeeMetaInput)),
+                  Math.max(1, Math.min(365, retencaoBackupInput))
+                );
+              } finally {
+                setSalvandoParametros(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4 items-end"
+          >
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Horário Fim de Turno
+              </label>
+              <input
+                type="time"
+                value={fimTurnoInput}
+                onChange={(e) => setFimTurnoInput(e.target.value)}
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Comentário Parada &ge; (min)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={1440}
+                value={comentarioMinInput}
+                onChange={(e) =>
+                  setComentarioMinInput(Math.max(1, parseInt(e.target.value, 10) || 1))
+                }
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Meta OEE Padrão (%)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={100}
+                value={oeeMetaInput}
+                onChange={(e) =>
+                  setOeeMetaInput(Math.max(1, Math.min(100, parseInt(e.target.value, 10) || 85)))
+                }
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tabular-nums"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Retenção Backups (dias)
+              </label>
+              <input
+                type="number"
+                min={1}
+                max={365}
+                value={retencaoBackupInput}
+                onChange={(e) =>
+                  setRetencaoBackupInput(
+                    Math.max(1, Math.min(365, parseInt(e.target.value, 10) || 30))
+                  )
+                }
+                required
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono tabular-nums"
+              />
+            </div>
+
+            <div>
+              <button
+                type="submit"
+                disabled={salvandoParametros}
+                className="w-full px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 dark:bg-amber-600 dark:hover:bg-amber-500 disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center justify-center gap-1.5"
+              >
+                <Settings className="w-3.5 h-3.5" />
+                <span>{salvandoParametros ? 'Salvando...' : 'Salvar Parâmetros'}</span>
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Gestão de Dados e Backup */}
       <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
@@ -544,6 +892,15 @@ export const ConfigView: React.FC<Props> = ({
           </button>
         </div>
       </div>
+
+      <QrLabelsModal
+        isOpen={qrModalModo !== null}
+        onClose={() => setQrModalModo(null)}
+        modo={qrModalModo || 'operadores'}
+        operadores={operadores}
+        centros={centros}
+        ordens={ordens}
+      />
     </div>
   );
 };

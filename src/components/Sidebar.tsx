@@ -18,6 +18,11 @@ import {
   Search,
   AlertTriangle,
   Monitor,
+  ClipboardCheck,
+  BookOpen,
+  BarChart3,
+  HeartPulse,
+  CalendarClock,
 } from 'lucide-react';
 import { UsuarioApp } from '../types';
 
@@ -40,6 +45,7 @@ interface Props {
     estoque: number;
     atividadesAtivas?: number;
     paradasAtivas?: number;
+    validacaoPendente?: number;
   };
 }
 
@@ -92,6 +98,31 @@ export const Sidebar: React.FC<Props> = ({
         { id: 'kanban', rotulo: 'Quadro Kanban', icone: Trello, count: contadores.kanban },
         { id: 'producao', rotulo: 'Ordens de Produção (OP)', icone: Factory, count: contadores.producao },
         { id: 'ordens', rotulo: 'Ordens de Serviço (OS)', icone: ClipboardList, count: contadores.os, hidden: isOperador },
+        {
+          id: 'validacao',
+          rotulo: 'Fila de Validação',
+          icone: ClipboardCheck,
+          count: contadores.validacaoPendente ?? 0,
+          badgeColor:
+            (contadores.validacaoPendente ?? 0) > 0
+              ? 'bg-amber-500 text-white'
+              : undefined,
+          hidden: usuario.role !== 'admin' && usuario.role !== 'producao',
+        },
+        {
+          id: 'carga-maquinas',
+          rotulo: 'Carga & Agenda (APS)',
+          icone: CalendarClock,
+          count: null,
+          hidden: usuario.role === 'operador',
+        },
+        {
+          id: 'relatorios',
+          rotulo: 'Relatórios Gerenciais',
+          icone: BarChart3,
+          count: null,
+          hidden: usuario.role === 'operador',
+        },
       ],
     },
     {
@@ -122,7 +153,15 @@ export const Sidebar: React.FC<Props> = ({
       titulo: 'Sistema & Auditoria',
       itens: [
         { id: 'historico', rotulo: 'Histórico & Logs', icone: History, count: null },
+        {
+          id: 'saude-sistema',
+          rotulo: 'Saúde & Backups',
+          icone: HeartPulse,
+          count: null,
+          hidden: usuario.role !== 'admin' && usuario.role !== 'producao',
+        },
         { id: 'config', rotulo: 'Configurações & Backup', icone: Settings, count: null },
+        { id: 'manual', rotulo: 'Manual do Sistema', icone: BookOpen, count: null },
       ],
     },
   ];

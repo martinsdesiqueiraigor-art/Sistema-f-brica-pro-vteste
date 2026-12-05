@@ -1,11 +1,13 @@
 import {
   aplicarDeltaReservaEstoque,
+  calcularReservasOp,
+  explodirNecessidadesBomMultinivel,
   gerarEtapasDaOp,
   liberarReservasOpNoEstoque,
   recalcularOpAoEditarLote,
   round3,
 } from '../domain';
-import { OrdemProducao, OrdemServico, StatusOrdem } from '../types';
+import { OrdemProducao, OrdemServico, PrioridadeOrdem, StatusOrdem } from '../types';
 import { apiClient, isOnlineServerSession } from './apiClient';
 import { appendAuditEntry, storageRepository } from './storageRepository';
 import {
@@ -91,37 +93,60 @@ export const pcpService = {
       return { ok: true, data: nextState, notifications };
     }
 
-    // Criação de nova OP
+    // Criação de nova OP (com suporte a BOM Multinível & OPs Filhas)
     const idsNum = state.ordens.map((o) => parseInt(o.id.replace(/\D/g, ''), 10) || 0);
-    const proximoNum = Math.max(0, ...idsNum) + 1;
+    let proximoNum = Math.max(0, ...idsNum) + 1;
     const novoId = `OP-${String(proximoNum).padStart(3, '0')}`;
 
-    const nextMateriais =
-      dados.reservasMaterial && dados.reservasMaterial.length > 0
-        ? state.materiais.map((mat) => {
-            const res = dados.reservasMaterial?.find((r) => r.materialId === mat.id);
-            if (res && res.quantidadeReservada > 0) {
-              return {
-                ...mat,
-                reservado: round3((mat.reservado || 0) + res.quantidadeReservada),
-              };
-            }
-            return mat;
-          })
-        : state.materiais;
+    const prodSel = state.produtos.find(
+      (p) => p.id === dados.produtoId || p.nome.toLowerCase() === dados.produto.toLowerCase()
+    );
+    const explosao = explodirNecessidadesBomMultinivel({
+      produtoId: prodSel?.id ?? dados.produtoId,
+      quantidade: dados.quantidade,
+      produtos: state.produtos,
+      boms: state.boms,
+      materiais: state.materiais,
+    });
 
-    const etapasGeradas = gerarEtapasDaOp({
-      produtoId: dados.produtoId,
+    let workingMateriais = state.materiais.map((m) => ({ ...m }));
+    const aplicarReservas = (reservas: NonNullable<OrdemProducao['reservasMaterial']>) => {
+      if (reservas.length === 0) return;
+      workingMateriais = workingMateriais.map((mat) => {
+        const res = reservas.find((r) => r.materialId === mat.id);
+        if (res && res.quantidadeReservada > 0) {
+          return {
+            ...mat,
+            reservado: round3((mat.reservado || 0) + res.quantidadeReservada),
+          };
+        }
+        return mat;
+      });
+    };
+
+    const reservasPaiCalculadas = explosao.ehMultinivel
+      ? explosao.reservasPai
+      : dados.reservasMaterial || explosao.reservasPai;
+    const statusEstoquePai = explosao.ehMultinivel
+      ? explosao.statusEstoquePai
+      : dados.statusEstoque || explosao.statusEstoquePai;
+
+    aplicarReservas(reservasPaiCalculadas);
+
+    const baseTs = Date.now();
+    const etapasPai = gerarEtapasDaOp({
+      produtoId: prodSel?.id ?? dados.produtoId,
       produtoNome: dados.produto,
       quantidade: dados.quantidade,
       roteiros: state.roteiros,
+      baseTimestamp: baseTs,
     });
 
-    const novaOp: OrdemProducao = {
+    const novaOpPai: OrdemProducao = {
       id: novoId,
       produto: dados.produto,
-      produtoId: dados.produtoId,
-      numeroDesenho: `DES-${String(proximoNum).padStart(3, '0')}`,
+      produtoId: prodSel?.id ?? dados.produtoId,
+      numeroDesenho: prodSel?.numeroDesenho || `DES-${String(proximoNum).padStart(3, '0')}`,
       serie: dados.serie || 'Série Padrão',
       quantidade: dados.quantidade,
       dataInicio: dados.dataInicio,
@@ -131,26 +156,83 @@ export const pcpService = {
       operador: dados.operador,
       prioridade: dados.prioridade,
       observacoes: dados.observacoes,
-      etapaAtual: `Etapa ${etapasGeradas[0]?.numeroEtapa || 10} - ${etapasGeradas[0]?.descricaoEtapa || 'Planejada'}`,
-      etapas: etapasGeradas,
-      reservasMaterial: dados.reservasMaterial || [],
-      statusEstoque: dados.statusEstoque || 'Liberado',
+      etapaAtual: `Etapa ${etapasPai[0]?.numeroEtapa || 10} - ${etapasPai[0]?.descricaoEtapa || 'Planejada'}`,
+      etapas: etapasPai,
+      reservasMaterial: reservasPaiCalculadas,
+      statusEstoque: statusEstoquePai,
+      opPaiId: null,
+      tipoOp: explosao.ehMultinivel ? 'pai_montagem' : 'padrao',
+      modoLiberacaoMontagem: dados.modoLiberacaoMontagem || 'jogo_completo',
     };
 
-    const qtdReservados =
-      dados.reservasMaterial?.reduce((acc, r) => acc + r.quantidadeReservada, 0) || 0;
+    const filhasCriadas: OrdemProducao[] = [];
+    if (explosao.ehMultinivel) {
+      explosao.componentesFilhos.forEach((comp, idx) => {
+        proximoNum += 1;
+        const filhaId = `OP-${String(proximoNum).padStart(3, '0')}`;
+        const resFilha = calcularReservasOp({
+          bom: comp.bom,
+          materiais: workingMateriais,
+          quantidade: comp.quantidadeTotal,
+        });
+        aplicarReservas(resFilha.reservas);
+
+        const etapasFilha = gerarEtapasDaOp({
+          produtoId: comp.produtoId,
+          produtoNome: comp.produtoNome,
+          quantidade: comp.quantidadeTotal,
+          roteiros: state.roteiros,
+          baseTimestamp: baseTs + (idx + 1) * 1000,
+        });
+
+        filhasCriadas.push({
+          id: filhaId,
+          produto: comp.produtoNome,
+          produtoId: comp.produtoId,
+          numeroDesenho: comp.numeroDesenho || `DES-${String(proximoNum).padStart(3, '0')}`,
+          serie: dados.serie || 'Série Padrão',
+          quantidade: comp.quantidadeTotal,
+          dataInicio: dados.dataInicio,
+          previsaoEntrega: dados.previsaoEntrega,
+          status: 'planejado',
+          progresso: 0,
+          operador: dados.operador,
+          prioridade: dados.prioridade,
+          observacoes: `OP Filha automática de ${novoId} (${dados.produto})`,
+          etapaAtual: `Etapa ${etapasFilha[0]?.numeroEtapa || 10} - ${etapasFilha[0]?.descricaoEtapa || 'Planejada'}`,
+          etapas: etapasFilha,
+          reservasMaterial: resFilha.reservas,
+          statusEstoque: resFilha.statusEstoque,
+          opPaiId: novoId,
+          tipoOp: 'filha_componente',
+          modoLiberacaoMontagem: dados.modoLiberacaoMontagem || 'jogo_completo',
+        });
+      });
+    }
+
+    const todasNovas = [novaOpPai, ...filhasCriadas];
+    const qtdReservados = todasNovas.reduce(
+      (acc, op) =>
+        acc + (op.reservasMaterial?.reduce((s, r) => s + r.quantidadeReservada, 0) || 0),
+      0
+    );
+    const tudoLiberado = todasNovas.every((op) => op.statusEstoque === 'Liberado');
 
     const nextAudit = appendAuditEntry(
       state.auditLog,
       usuarioNome,
-      'Nova OP Criada & Matéria-Prima Reservada',
-      `${novoId} - ${dados.produto} (${dados.quantidade} un) | Status Estoque: ${dados.statusEstoque || 'Liberado'} | Itens com reserva: ${qtdReservados}`
+      explosao.ehMultinivel
+        ? 'OP Pai & OPs Filhas Criadas (BOM Multinível)'
+        : 'Nova OP Criada & Matéria-Prima Reservada',
+      explosao.ehMultinivel
+        ? `${novoId} - ${dados.produto} (${dados.quantidade} un) | Filhas: ${filhasCriadas.map((f) => `${f.id} (${f.produto})`).join(', ')} | Modo: ${novaOpPai.modoLiberacaoMontagem}`
+        : `${novoId} - ${dados.produto} (${dados.quantidade} un) | Status Estoque: ${statusEstoquePai} | Itens com reserva: ${round3(qtdReservados)}`
     );
 
     const nextState = await storageRepository.commit({
       ...state,
-      materiais: nextMateriais,
-      ordens: [novaOp, ...state.ordens],
+      materiais: workingMateriais,
+      ordens: [...todasNovas, ...state.ordens],
       auditLog: nextAudit,
     });
 
@@ -159,8 +241,10 @@ export const pcpService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `✅ Nova OP ${novoId} criada! ${dados.statusEstoque === 'Liberado' ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
-          tipo: dados.statusEstoque === 'Liberado' ? 'success' : 'warning',
+          mensagem: explosao.ehMultinivel
+            ? `✅ OP Pai ${novoId} criada com ${filhasCriadas.length} OP(s) filha(s) (${filhasCriadas.map((f) => f.id).join(', ')})! ${tudoLiberado ? 'Matérias-primas reservadas.' : '⚠️ Há pendência de matéria-prima em algum nível.'}`
+            : `✅ Nova OP ${novoId} criada! ${statusEstoquePai === 'Liberado' ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
+          tipo: tudoLiberado ? 'success' : 'warning',
         },
       ],
     };
@@ -281,16 +365,22 @@ export const pcpService = {
     }
 
     const ordem = state.ordens.find((o) => o.id === id);
-    const nextMateriais = liberarReservasOpNoEstoque(
-      state.materiais,
-      ordem?.reservasMaterial
-    );
-    const nextOrdens = state.ordens.filter((o) => o.id !== id);
+    const filhas = state.ordens.filter((o) => o.opPaiId === id);
+    const removidas = [...(ordem ? [ordem] : []), ...filhas];
+
+    let nextMateriais = state.materiais;
+    for (const opRemovida of removidas) {
+      nextMateriais = liberarReservasOpNoEstoque(nextMateriais, opRemovida.reservasMaterial);
+    }
+
+    const nextOrdens = state.ordens.filter((o) => o.id !== id && o.opPaiId !== id);
     const nextAudit = appendAuditEntry(
       state.auditLog,
       usuarioNome,
-      'OP Excluída',
-      `${id} - ${ordem?.produto || ''}`
+      filhas.length > 0 ? 'OP Pai & Filhas Excluídas' : 'OP Excluída',
+      filhas.length > 0
+        ? `${id} - ${ordem?.produto || ''} (e ${filhas.length} filhas: ${filhas.map((f) => f.id).join(', ')})`
+        : `${id} - ${ordem?.produto || ''}`
     );
 
     const nextState = await storageRepository.commit({
@@ -305,7 +395,10 @@ export const pcpService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `🗑️ Ordem ${id} excluída e reservas liberadas!`,
+          mensagem:
+            filhas.length > 0
+              ? `🗑️ Ordem ${id} e ${filhas.length} OP(s) filha(s) excluídas e reservas liberadas!`
+              : `🗑️ Ordem ${id} excluída e reservas liberadas!`,
           tipo: 'warning',
         },
       ],
@@ -352,6 +445,80 @@ export const pcpService = {
       notifications: [
         {
           mensagem: `📋 Ordem ${alvo.id} movida para ${novoStatus.toUpperCase()}`,
+          tipo: 'success',
+        },
+      ],
+    };
+  },
+
+  async reagendarOrdemAps(
+    state: FabricaDatabaseState,
+    params: {
+      id: string;
+      dataInicio?: string;
+      previsaoEntrega?: string | null;
+      prioridade?: PrioridadeOrdem;
+      usuarioNome: string;
+    }
+  ): Promise<ServiceResult> {
+    const { id, dataInicio, previsaoEntrega, prioridade, usuarioNome } = params;
+
+    if (isOnlineServerSession()) {
+      return apiClient.reagendarOrdemAps(
+        id,
+        { dataInicio, previsaoEntrega, prioridade },
+        state
+      );
+    }
+
+    const alvo = state.ordens.find((o) => o.id === id);
+    if (!alvo) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [{ mensagem: `OP ${id} não encontrada.`, tipo: 'error' }],
+      };
+    }
+
+    const nextInicio = dataInicio || alvo.dataInicio;
+    const nextPrevisao =
+      previsaoEntrega === undefined
+        ? alvo.previsaoEntrega
+        : previsaoEntrega === null || previsaoEntrega === ''
+        ? undefined
+        : previsaoEntrega;
+    const nextPrioridade = prioridade || alvo.prioridade || 'media';
+
+    const nextOrdens = state.ordens.map((o) =>
+      o.id === id
+        ? {
+            ...o,
+            dataInicio: nextInicio,
+            previsaoEntrega: nextPrevisao,
+            prioridade: nextPrioridade,
+          }
+        : o
+    );
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      usuarioNome,
+      'OP Reagendada (APS)',
+      `${id} (${alvo.produto}) | Início: ${nextInicio} | Entrega: ${nextPrevisao || '-'} | Prioridade: ${nextPrioridade}`
+    );
+
+    const nextState = await storageRepository.commit({
+      ...state,
+      ordens: nextOrdens,
+      auditLog: nextAudit,
+    });
+
+    return {
+      ok: true,
+      data: nextState,
+      notifications: [
+        {
+          mensagem: `📅 Cronograma da OP ${id} atualizado (${nextInicio} · ${nextPrioridade.toUpperCase()})!`,
           tipo: 'success',
         },
       ],

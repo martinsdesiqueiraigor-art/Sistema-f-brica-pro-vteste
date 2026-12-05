@@ -3,3 +3,4 @@ export * from './estoque';
 export * from './mes';
 export * from './indicadores';
 export * from './scanner';
+export * from './aps';

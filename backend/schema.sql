@@ -9,6 +9,9 @@ CREATE TABLE IF NOT EXISTS usuarios (
   turno TEXT,
   password_hash TEXT NOT NULL,
   ativo INTEGER NOT NULL DEFAULT 1,
+  trocar_senha_proximo_acesso INTEGER NOT NULL DEFAULT 0,
+  tentativas_falhas INTEGER NOT NULL DEFAULT 0,
+  bloqueado_ate TEXT,
   created_at TEXT NOT NULL
 );
 
@@ -26,6 +29,7 @@ CREATE TABLE IF NOT EXISTS centros_trabalho (
   codigo TEXT NOT NULL UNIQUE,
   nome TEXT NOT NULL,
   capacidade INTEGER NOT NULL,
+  capacidade_horas_dia REAL NOT NULL DEFAULT 8.0,
   eficiencia REAL NOT NULL,
   operador_padrao TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('ativo', 'manutencao', 'parado')),
@@ -38,6 +42,7 @@ CREATE TABLE IF NOT EXISTS produtos (
   codigo TEXT NOT NULL UNIQUE,
   numero_desenho TEXT,
   categoria TEXT,
+  tipo_item TEXT NOT NULL DEFAULT 'acabado' CHECK (tipo_item IN ('materia_prima', 'insumo', 'semiacabado', 'acabado')),
   spec TEXT,
   ativo INTEGER NOT NULL DEFAULT 1
 );
@@ -92,6 +97,8 @@ CREATE TABLE IF NOT EXISTS bom_itens (
   bom_id INTEGER NOT NULL REFERENCES boms(id) ON DELETE CASCADE,
   material_id INTEGER REFERENCES materiais_estoque(id) ON DELETE SET NULL,
   material_nome TEXT NOT NULL,
+  componente_produto_id INTEGER REFERENCES produtos(id) ON DELETE SET NULL,
+  componente_produto_nome TEXT,
   tipo_consumo TEXT NOT NULL DEFAULT 'unitario' CHECK (tipo_consumo IN ('linear_metros', 'unitario')),
   nome_peca TEXT,
   medida_mm REAL,
@@ -116,7 +123,10 @@ CREATE TABLE IF NOT EXISTS ordens_producao (
   prioridade TEXT DEFAULT 'media' CHECK (prioridade IN ('baixa', 'media', 'alta', 'urgente')),
   observacoes TEXT,
   etapa_atual TEXT,
-  status_estoque TEXT DEFAULT 'Liberado' CHECK (status_estoque IN ('Liberado', 'Pendente de Matéria-Prima'))
+  status_estoque TEXT DEFAULT 'Liberado' CHECK (status_estoque IN ('Liberado', 'Pendente de Matéria-Prima')),
+  op_pai_id TEXT,
+  tipo_op TEXT NOT NULL DEFAULT 'padrao' CHECK (tipo_op IN ('padrao', 'pai_montagem', 'filha_componente')),
+  modo_liberacao_montagem TEXT NOT NULL DEFAULT 'jogo_completo' CHECK (modo_liberacao_montagem IN ('jogo_completo', 'estrito_100'))
 );
 
 CREATE TABLE IF NOT EXISTS op_etapas (
@@ -156,7 +166,12 @@ CREATE TABLE IF NOT EXISTS apontamentos_mes (
   motivo_refugo TEXT,
   data_hora_inicio TEXT NOT NULL,
   data_hora_fim TEXT,
-  status TEXT NOT NULL CHECK (status IN ('Ativo', 'Concluido'))
+  status TEXT NOT NULL CHECK (status IN ('Ativo', 'Concluido')),
+  validacao_status TEXT NOT NULL DEFAULT 'Aprovado' CHECK (validacao_status IN ('Aprovado', 'Pendente', 'Rejeitado')),
+  fechado_automaticamente INTEGER NOT NULL DEFAULT 0,
+  validado_por TEXT,
+  validado_em TEXT,
+  justificativa_supervisor TEXT
 );
 
 CREATE TABLE IF NOT EXISTS paradas_maquina (
@@ -168,7 +183,26 @@ CREATE TABLE IF NOT EXISTS paradas_maquina (
   status TEXT NOT NULL CHECK (status IN ('Ativa', 'Encerrada')),
   data_hora_inicio TEXT NOT NULL,
   data_hora_fim TEXT,
-  observacoes TEXT
+  observacoes TEXT,
+  comentario_retomada TEXT
+);
+
+CREATE TABLE IF NOT EXISTS desenhos_anexos (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  produto_id INTEGER NOT NULL REFERENCES produtos(id) ON DELETE CASCADE,
+  op_id TEXT,
+  nome_arquivo TEXT NOT NULL,
+  mime_type TEXT NOT NULL CHECK (mime_type IN ('application/pdf', 'image/png', 'image/jpeg')),
+  tamanho_bytes INTEGER NOT NULL,
+  caminho_disco TEXT NOT NULL,
+  enviado_por TEXT NOT NULL,
+  criado_em TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS parametros_sistema (
+  chave TEXT PRIMARY KEY,
+  valor TEXT NOT NULL,
+  atualizado_em TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS ordens_servico (
@@ -205,7 +239,17 @@ CREATE TABLE IF NOT EXISTS logs_auditoria (
   data TEXT NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS backups_historico (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  arquivo_nome TEXT NOT NULL,
+  tamanho_bytes INTEGER NOT NULL,
+  tipo TEXT NOT NULL CHECK (tipo IN ('automatico', 'manual')),
+  criado_por TEXT NOT NULL,
+  criado_em TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_apontamentos_op ON apontamentos_mes(op_id, numero_etapa, status);
 CREATE INDEX IF NOT EXISTS idx_apontamentos_maq ON apontamentos_mes(codigo_maquina, status);
 CREATE INDEX IF NOT EXISTS idx_paradas_maq ON paradas_maquina(codigo_maquina, status);
 CREATE INDEX IF NOT EXISTS idx_op_etapas_op ON op_etapas(op_id, numero_etapa);
+CREATE INDEX IF NOT EXISTS idx_desenhos_prod ON desenhos_anexos(produto_id, op_id);

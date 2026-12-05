@@ -21,10 +21,17 @@ import {
   CentroTrabalho,
   OrdemProducao,
   ParadaMaquina,
+  ParametrosSistema,
 } from '../types';
-import { avaliarStatusAndonCentros, formatarDuracaoHMS, parseScanCode } from '../domain';
+import {
+  avaliarStatusAndonCentros,
+  calcularCapacidadePecasDia,
+  formatarDuracaoHMS,
+  parseScanCode,
+} from '../domain';
 import { useBarcodeHidScanner } from '../hooks';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
+import { RetomarParadaModal } from './modals/RetomarParadaModal';
 
 type FiltroStatusAndon = 'todas' | 'produzindo' | 'disponivel' | 'manutencao' | 'parada';
 
@@ -33,13 +40,17 @@ interface Props {
   apontamentos: ApontamentoMES[];
   paradas: ParadaMaquina[];
   ordens: OrdemProducao[];
+  parametrosSistema?: ParametrosSistema;
   onIrParaTerminal: () => void;
   onRegistrarParada: (
     codigoMaquina: string,
     motivo: ParadaMaquina['motivo'],
     observacoes?: string
   ) => void;
-  onRetomarParada: (idParada: number) => void;
+  onRetomarParada: (
+    idParada: number,
+    comentarioRetomada?: string
+  ) => Promise<boolean | void> | void;
   onAlternarStatusMaquina: (
     idCentro: number,
     novoStatus: 'Ativa' | 'Parada' | 'Manutenção'
@@ -51,6 +62,7 @@ export const PainelAndonView: React.FC<Props> = ({
   apontamentos,
   paradas,
   ordens,
+  parametrosSistema,
   onIrParaTerminal,
   onRegistrarParada,
   onRetomarParada,
@@ -71,6 +83,7 @@ export const PainelAndonView: React.FC<Props> = ({
     'Setup / Troca de Dispositivo'
   );
   const [obsParada, setObsParada] = useState('');
+  const [paradaParaRetomar, setParadaParaRetomar] = useState<ParadaMaquina | null>(null);
 
   // Relógio ao vivo (1s) para cronômetros e hora atual
   const [agoraMs, setAgoraMs] = useState(() => Date.now());
@@ -181,7 +194,7 @@ export const PainelAndonView: React.FC<Props> = ({
   };
 
   useBarcodeHidScanner({
-    enabled: !maquinaParaParar && !scannerOpen,
+    enabled: !maquinaParaParar && !scannerOpen && !paradaParaRetomar,
     onScan: handleCodigoBipado,
   });
 
@@ -284,7 +297,7 @@ export const PainelAndonView: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    onRetomarParada(maqInfo.paradaAtiva!.id);
+                    setParadaParaRetomar(maqInfo.paradaAtiva!);
                     setScanAcaoMaquina(null);
                   }}
                   className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer"
@@ -514,7 +527,7 @@ export const PainelAndonView: React.FC<Props> = ({
                               {centro.codigo}
                             </span>
                             <span aria-hidden="true">·</span>
-                            <span>Cap. {centro.capacidade} pç/dia</span>
+                            <span>{centro.capacidadeHorasDia ?? 8}h/dia</span>
                             <span aria-hidden="true">·</span>
                             <span>OEE {centro.eficiencia}%</span>
                           </div>
@@ -648,10 +661,24 @@ export const PainelAndonView: React.FC<Props> = ({
                           </strong>
                         </span>
                         <span>
-                          Meta:{' '}
-                          {centro.capacidade > 0
-                            ? `${Math.min(100, Math.round((boasHoje / centro.capacidade) * 100))}%`
-                            : '0%'}
+                          {(() => {
+                            const etapaAtiva =
+                              apontamentoAtivo && opAtiva?.etapas
+                                ? opAtiva.etapas.find(
+                                    (e) => e.numeroEtapa === apontamentoAtivo.numeroEtapa
+                                  )
+                                : undefined;
+                            const metaDia = etapaAtiva
+                              ? calcularCapacidadePecasDia(
+                                  centro.capacidadeHorasDia ?? 8,
+                                  centro.eficiencia,
+                                  etapaAtiva.tempoCicloMinutos
+                                )
+                              : centro.capacidade;
+                            return metaDia > 0
+                              ? `Meta (${metaDia} pç): ${Math.min(100, Math.round((boasHoje / metaDia) * 100))}%`
+                              : `${centro.capacidadeHorasDia ?? 8}h/dia`;
+                          })()}
                         </span>
                       </div>
 
@@ -661,7 +688,7 @@ export const PainelAndonView: React.FC<Props> = ({
                             type="button"
                             onClick={() => {
                               if (paradaAtiva) {
-                                onRetomarParada(paradaAtiva.id);
+                                setParadaParaRetomar(paradaAtiva);
                               } else {
                                 onAlternarStatusMaquina(centro.id, 'Ativa');
                               }
@@ -827,6 +854,13 @@ export const PainelAndonView: React.FC<Props> = ({
         titulo="Leitor Andon — Máquina ou OP"
         subtitulo="Bipe o QR Code do posto de trabalho, parada Andon ou Ordem de Produção"
         onDetected={handleCodigoBipado}
+      />
+
+      <RetomarParadaModal
+        parada={paradaParaRetomar}
+        minMinutosComentario={parametrosSistema?.comentarioParadaMin ?? 15}
+        onClose={() => setParadaParaRetomar(null)}
+        onConfirmar={onRetomarParada}
       />
     </div>
   );

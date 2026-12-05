@@ -1,6 +1,6 @@
 # 02. Arquitetura do Sistema — Implementação Atual & Evoluções Planejadas
 
-## 1. Arquitetura Atual (Fases 1, 2 e 3 Implementadas)
+## 1. Arquitetura Atual (Fases 1 a 7 Implementadas)
 
 ```text
 +-----------------------------------------------------------------------+
@@ -45,34 +45,29 @@
 | `operador` | Modo Kiosk: Terminal Operador, Painel Andon e Consulta de OP. | Visualização de Desenho Técnico no terminal, banner fixo de Andon e comentário obrigatório em paradas longas. Apenas **leitura** de QR (sem gerar crachás). |
 
 ### Segurança de Sessão e Acesso
-- **Header obrigatório**: `Authorization: Bearer <token>` em todas as rotas `/api/v1/*` (exceto `/api/v1/auth/login`, `/api/v1/auth/setup-admin`, `/api/v1/auth/operador-badge` quando habilitado e `/api/v1/health`).
+- **Header obrigatório**: `Authorization: Bearer <token>` em todas as rotas `/api/v1/*` (exceto `/api/v1/auth/login`, `/api/v1/auth/bootstrap-admin`, `/api/v1/auth/status`, `/api/v1/auth/operador-badge` quando autenticado e `/api/v1/health`).
 - **Tempo real (`SSE`)**: `GET /api/v1/stream/andon` notifica `PainelAndonView` (Modo TV), `TerminalOperadorView` e banner global de paradas sem depender de polling agressivo.
-- **Evoluções de segurança (Fase 6)**: bloqueio temporário por tentativas inválidas de login (ex.: 5 erros = 15 min) e flag `trocar_senha_proximo_acesso` ao redefinir senha pelo Admin.
+- **Segurança de conta (Fase 6 — ✅ Implementada)**: bloqueio temporário de 15 min após 5 tentativas inválidas (`429 ACCOUNT_LOCKED`), desbloqueio administrativo (`POST /usuarios/:username/desbloquear`), reset com `trocar_senha_proximo_acesso` (`POST /usuarios/:username/reset-senha`) e troca pelo usuário (`POST /auth/trocar-senha`).
 
 ---
 
 ## 3. Mapa de Endpoints Atuais e Planejados (`/api/v1/*`)
 
-### Endpoints Já Implementados (Fases 2–3)
+### Endpoints Já Implementados (Fases 2–7)
 | Domínio | Endpoints Principais | Comportamento Transacional |
 | :--- | :--- | :--- |
-| **Auth** | `POST /auth/login`, `POST /auth/setup-admin`, `POST /auth/operador-badge`, `GET /auth/me` | JWT HS256 com `sub`, `role` e `matricula`. |
-| **Catálogo & Eng.** | `CRUD /produtos`, `CRUD /roteiros`, `CRUD /boms`, `CRUD /centros` | Atualização de centro emite evento SSE para o Painel Andon. |
+| **Auth & Usuários** | `POST /auth/login`, `POST /auth/bootstrap-admin`, `POST /auth/trocar-senha`, `POST /auth/operador-badge`, `GET /auth/me`, `CRUD /usuarios`, `POST /usuarios/:u/reset-senha`, `POST /usuarios/:u/desbloquear` | JWT HS256 com `sub`, `role` e `matricula`; bloqueio por 5 falhas (`15 min`) e troca obrigatória após reset admin. |
+| **Catálogo & Eng.** | `CRUD /produtos`, `CRUD /roteiros`, `CRUD /boms`, `CRUD /centros` | Explosão BOM multinível (`componente_produto_id`), capacidade em `capacidade_horas_dia` e SSE Andon. |
+| **Desenhos Técnicos** | `POST /desenhos`, `GET /desenhos/:id/arquivo`, `DELETE /desenhos/:id` | Upload e download autenticado (`X-Content-Type-Options: nosniff`) em `data/uploads/desenhos/` restrito a PDF/PNG/JPEG (máx. 10 MB). |
 | **Estoque** | `GET/POST/PUT /materiais`, `POST /materiais/:id/movimentar` | Validação de `disponivel_real = quantidade - reservado`. |
-| **PCP (OP / OS)** | `GET/POST/PUT/DELETE /ordens`, `POST /ordens/:id/finalizar`, `CRUD /ordens-servico` | Criação/edição/exclusão recalcula reservas BoM em transação `BEGIN IMMEDIATE`. |
-| **MES & Andon** | `POST /apontamentos/iniciar`, `POST /apontamentos/:id/fechar`, `POST /paradas`, `POST /paradas/:id/retomar` | Valida parada/ocupação/fluxo contínuo/teto produtivo + backflush + entrada em acabados. |
-| **Qualidade & Audit** | `CRUD /inspecoes`, `GET /auditoria`, `GET /sistema/backup`, `POST /sistema/restore`, `GET /stream/andon` | Auditoria *append-only* e snapshot JSON completo. |
+| **PCP (OP / OS)** | `GET/POST/PUT/DELETE /ordens`, `POST /ordens/:id/finalizar`, `CRUD /ordens-servico` | Criação com explosão multinível (`OP Pai` + `OPs Filhas`) e reservas BoM em transação `BEGIN IMMEDIATE`. |
+| **APS & Cronograma (Fase 7)** | `GET /aps/carga-maquinas`, `PATCH /aps/ordens/:id/cronograma` | Cruzamento de saldo residual × ciclo das etapas vs `capacidadeHorasDia`, modo bruto (`>100%`) e nivelamento finito com dependência OP Pai/Filha. |
+| **MES, Andon & Turno** | `POST /apontamentos/iniciar`, `POST /apontamentos/:id/fechar`, `POST /apontamentos/fechamento-turno`, `POST /validacao/:id/aprovar\|rejeitar`, `POST /paradas`, `POST /paradas/:id/retomar` | Valida parada/ocupação/fluxo contínuo/teto produtivo, comentário obrigatório em paradas `>= X min`, fechamento automático de turno, fila de validação, backflush e acabados. |
+| **Relatórios & Histórico (Fase 6)** | `GET /apontamentos/historico`, `GET /relatorios/{oee-maquinas,pareto-paradas,aging-ops,produtividade}` | Histórico global paginado/filtrável e indicadores D×P×Q, Pareto 80/20, Aging de OPs e produtividade por operador. |
+| **Qualidade, Saúde & Sistema** | `CRUD /inspecoes`, `GET /auditoria`, `PUT /sistema/parametros`, `GET /sistema/saude`, `POST /sistema/backup-automatico`, `GET /sistema/backups/:id/download`, `POST /sistema/restore`, `GET /stream/andon` | Auditoria *append-only*, parâmetros (`fimTurno`, `comentarioParadaMin`, `oeeMetaPadrao`, `retencaoBackupDias`), backups físicos `.db` via WAL checkpoint com política de retenção e SSE. |
+| **Google Drive Cloud Storage** | Client-Side (`GoogleDriveModal`, `googleDriveService`) | Autenticação via Google Workspace OAuth / Firebase Auth, upload/download de backups físicos `.db` e desenhos técnicos diretamente para pasta dedicada `Sistema Fabrica PRO` no Google Drive. |
 
-### Extensões de Arquitetura Planejadas (Fases 4–8)
-- **Fase 4 (BOM Multinível & Capacidade)**:
-  - `POST /api/v1/ordens` passa a suportar **explosão multinível** gerando `OP Pai` + `OPs Filhas` vinculadas (`op_pai_id`) em transação única `BEGIN IMMEDIATE`.
-  - `centros_trabalho` migra capacidade base para `capacidade_horas_dia` (mantendo compatibilidade na API).
-- **Fase 5 (Desenhos Técnicos, Turno & Fila de Validação)**:
-  - Upload e serviço autenticado de arquivos técnicos em disco local (`data/uploads/desenhos/`): `POST /api/v1/desenhos`, `GET /api/v1/desenhos/:id/arquivo`, `DELETE /api/v1/desenhos/:id`.
-  - `POST /api/v1/apontamentos/fechamento-turno` e `GET/POST /api/v1/validacao/:id/aprovar|rejeitar` para governança do supervisor.
-- **Fase 6 (Relatórios, Histórico Global, Saúde & Backups)**:
-  - `GET /api/v1/apontamentos/historico` (paginado + filtros de OP/operador/máquina/período/status).
-  - `GET /api/v1/relatorios/{oee-maquinas,pareto-paradas,aging-ops,produtividade}`.
-  - `GET/PUT /api/v1/sistema/parametros`, `GET /api/v1/sistema/saude`, `POST /api/v1/sistema/backup-automatico` (cópia `.db` em `data/backups/` com política de retenção).
-- **Fases 7–8 (APS & Custos)**:
-  - `GET /api/v1/aps/carga-maquinas` e `GET /api/v1/custos/op/:id` (com *roll-up* das OPs filhas para a OP pai).
+### Extensões de Arquitetura Planejadas (Fase 8)
+- **Fase 8 (Apuração de Custo Real da OP)**:
+  - `GET /api/v1/custos/op/:id` (com *roll-up* das OPs filhas para a OP pai).
+

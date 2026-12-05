@@ -1,7 +1,11 @@
 import {
   aplicarBackflushEEntradaAcabados,
   calcularBackflushApontamento,
+  calcularDuracaoMinutos,
+  exigeComentarioRetomada,
   fmtNum,
+  getLiberacaoMontagemStatus,
+  getLimiteMaximoApontamento,
   round3,
   validarFechamentoApontamento,
   validarInicioProducao,
@@ -249,6 +253,7 @@ export const mesService = {
             motivoRefugo: refugo > 0 ? motivoRefugo : undefined,
             dataHoraFim: new Date().toISOString(),
             status: 'Concluido' as const,
+            validacaoStatus: 'Aprovado' as const,
           }
         : a
     );
@@ -360,15 +365,18 @@ export const mesService = {
     state: FabricaDatabaseState,
     params: {
       idParada: number;
+      comentarioRetomada?: string;
       operadorAtivo: OperadorMES;
       usuarioNome: string;
     }
   ): Promise<ServiceResult> {
-    const { idParada, operadorAtivo, usuarioNome } = params;
+    const { idParada, comentarioRetomada, operadorAtivo, usuarioNome } = params;
+    const comentarioLimpo = comentarioRetomada ? comentarioRetomada.trim() : '';
 
     if (isOnlineServerSession()) {
       return apiClient.mutate(`/paradas/${idParada}/retomar`, 'POST', state, {
         operadorNome: operadorAtivo.nome,
+        comentarioRetomada: comentarioLimpo || undefined,
       });
     }
 
@@ -377,9 +385,30 @@ export const mesService = {
       return { ok: false, data: state, notifications: [] };
     }
 
+    const minMinutos = Math.max(1, state.parametrosSistema?.comentarioParadaMin ?? 15);
+    const duracao = calcularDuracaoMinutos(p.dataHoraInicio);
+    if (exigeComentarioRetomada(p, minMinutos) && !comentarioLimpo) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [
+          {
+            mensagem: `⚠️ Esta parada durou ${duracao} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`,
+            tipo: 'warning',
+          },
+        ],
+        errorCode: 'PARADA_COMENTARIO_OBRIGATORIO',
+      };
+    }
+
     const nextParadas = state.paradas.map((item) =>
       item.id === idParada
-        ? { ...item, status: 'Encerrada' as const, dataHoraFim: new Date().toISOString() }
+        ? {
+            ...item,
+            status: 'Encerrada' as const,
+            dataHoraFim: new Date().toISOString(),
+            comentarioRetomada: comentarioLimpo || undefined,
+          }
         : item
     );
 
@@ -393,7 +422,9 @@ export const mesService = {
       state.auditLog,
       usuarioNome,
       'Parada Encerrada / Retomada',
-      `Máquina: ${p.codigoMaquina} restabelecida por ${operadorAtivo.nome}`
+      `Máquina: ${p.codigoMaquina} restabelecida por ${operadorAtivo.nome}${
+        comentarioLimpo ? ` | Comentário: ${comentarioLimpo}` : ''
+      }`
     );
 
     const nextState = await storageRepository.commit({
@@ -410,6 +441,419 @@ export const mesService = {
         {
           mensagem: `🔧 Produção retomada com sucesso na máquina ${p.codigoMaquina}!`,
           tipo: 'success',
+        },
+      ],
+    };
+  },
+
+  async fecharTurno(
+    state: FabricaDatabaseState,
+    params: { usuarioNome: string }
+  ): Promise<ServiceResult> {
+    if (isOnlineServerSession()) {
+      return apiClient.mutate('/apontamentos/fechamento-turno', 'POST', state, {});
+    }
+
+    const ativos = state.apontamentos.filter((a) => a.status === 'Ativo');
+    const agora = new Date().toISOString();
+
+    const nextApontamentos = state.apontamentos.map((a) =>
+      a.status === 'Ativo'
+        ? {
+            ...a,
+            qtdBoas: 0,
+            refugo: 0,
+            dataHoraFim: agora,
+            status: 'Concluido' as const,
+            fechadoAutomaticamente: true,
+            validacaoStatus: 'Pendente' as const,
+          }
+        : a
+    );
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      params.usuarioNome,
+      'Fechamento de Fim de Turno',
+      `${ativos.length} apontamento(s) em aberto encerrado(s) automaticamente e enviado(s) para Fila de Validação.`
+    );
+
+    const nextState = await storageRepository.commit({
+      ...state,
+      apontamentos: nextApontamentos,
+      auditLog: nextAudit,
+    });
+
+    return {
+      ok: true,
+      data: nextState,
+      notifications: [
+        {
+          mensagem:
+            ativos.length > 0
+              ? `🕒 Fim de turno aplicado: ${ativos.length} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
+              : '🕒 Nenhum apontamento em aberto encontrado para fechamento de turno.',
+          tipo: ativos.length > 0 ? 'warning' : 'success',
+        },
+      ],
+    };
+  },
+
+  async aprovarValidacao(
+    state: FabricaDatabaseState,
+    params: {
+      idApontamento: number;
+      qtdBoas: number;
+      refugo: number;
+      motivoRefugo?: string;
+      justificativaSupervisor?: string;
+      usuarioNome: string;
+    }
+  ): Promise<ServiceResult> {
+    const {
+      idApontamento,
+      qtdBoas,
+      refugo,
+      motivoRefugo,
+      justificativaSupervisor,
+      usuarioNome,
+    } = params;
+
+    if (isOnlineServerSession()) {
+      return apiClient.mutate(`/validacao/${idApontamento}/aprovar`, 'POST', state, {
+        qtdBoas,
+        refugo,
+        motivoRefugo,
+        justificativaSupervisor,
+      });
+    }
+
+    if (qtdBoas < 0 || refugo < 0) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [
+          { mensagem: '⛔ Quantidades de peças boas e refugos não podem ser negativas.', tipo: 'error' },
+        ],
+        errorCode: 'MES_QTD_NEGATIVA',
+      };
+    }
+
+    if (refugo > 0 && (!motivoRefugo || !motivoRefugo.trim())) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [{ mensagem: '⚠️ Informe o motivo do refugo antes de aprovar.', tipo: 'warning' }],
+        errorCode: 'MES_REFUGO_SEM_MOTIVO',
+      };
+    }
+
+    const ap = state.apontamentos.find((a) => a.id === idApontamento);
+    if (!ap) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [{ mensagem: 'Apontamento não encontrado.', tipo: 'error' }],
+        errorCode: 'APONTAMENTO_NAO_ENCONTRADO',
+      };
+    }
+    if (ap.validacaoStatus !== 'Pendente') {
+      return {
+        ok: false,
+        data: state,
+        notifications: [
+          { mensagem: `Este registro já possui status '${ap.validacaoStatus || 'Aprovado'}'.`, tipo: 'warning' },
+        ],
+        errorCode: 'VALIDACAO_JA_PROCESSADA',
+      };
+    }
+
+    const op = state.ordens.find((o) => o.id === ap.numOp);
+    if (!op) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [{ mensagem: 'Ordem de Produção não encontrada.', tipo: 'error' }],
+        errorCode: 'OP_NAO_ENCONTRADA',
+      };
+    }
+
+    const etapas = op.etapas || [];
+    const etapaIndex = etapas.findIndex((e) => e.numeroEtapa === ap.numeroEtapa);
+    const totalAgora = qtdBoas + refugo;
+
+    if (totalAgora > 0) {
+      if (op.tipoOp === 'pai_montagem') {
+        const lib = getLiberacaoMontagemStatus(op, state.ordens, state.apontamentos);
+        if (lib.ehMontagemPai && !lib.liberada) {
+          return {
+            ok: false,
+            data: state,
+            notifications: [{ mensagem: `⛔ ${lib.motivoBloqueio}`, tipo: 'error' }],
+            errorCode: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
+          };
+        }
+      }
+      const limite = getLimiteMaximoApontamento(ap, state.ordens, state.apontamentos);
+      if (totalAgora > limite.maximo) {
+        return {
+          ok: false,
+          data: state,
+          notifications: [
+            {
+              mensagem: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
+              tipo: 'error',
+            },
+          ],
+          errorCode: 'MES_TETO_EXCEDIDO',
+        };
+      }
+    }
+
+    const isUltimaEtapa = etapaIndex === etapas.length - 1;
+    const bomOp = state.boms.find(
+      (b) =>
+        (op.produtoId && b.produtoId === op.produtoId) ||
+        b.nome.toLowerCase() === op.produto.toLowerCase()
+    );
+
+    const materiaisBaixados =
+      totalAgora > 0
+        ? calcularBackflushApontamento({
+            op,
+            etapaIndex,
+            totalEtapas: etapas.length,
+            bomOp,
+            materiais: state.materiais,
+            qtdBoas,
+            refugo,
+          })
+        : [];
+
+    const nextMateriais =
+      totalAgora > 0
+        ? aplicarBackflushEEntradaAcabados({
+            materiais: state.materiais,
+            baixas: materiaisBaixados,
+            produtoNome: op.produto,
+            isUltimaEtapa,
+            qtdBoas,
+          })
+        : state.materiais;
+
+    const nextOrdens =
+      totalAgora > 0
+        ? state.ordens.map((o) => {
+            if (o.id !== ap.numOp) return o;
+            const etapasAtualizadas = (o.etapas || []).map((e) => {
+              if (e.numeroEtapa !== ap.numeroEtapa) return e;
+              const novoSaldo = Math.max(0, e.saldoResidual - totalAgora);
+              return {
+                ...e,
+                saldoResidual: novoSaldo,
+                statusExecucao:
+                  novoSaldo === 0 ? ('Concluída' as const) : ('Em Execução' as const),
+              };
+            });
+            const totalEt = etapasAtualizadas.length;
+            const concluidas = etapasAtualizadas.filter(
+              (e) => e.statusExecucao === 'Concluída'
+            ).length;
+            const novoProg =
+              totalEt > 0
+                ? Math.round((concluidas / totalEt) * 100)
+                : Math.min(100, o.progresso + 20);
+            const todas = totalEt > 0 && concluidas === totalEt;
+            const reservasAtualizadas = o.reservasMaterial?.map((r) => {
+              const bx = materiaisBaixados.find((b) => b.materialId === r.materialId);
+              if (!bx) return r;
+              return {
+                ...r,
+                quantidadeReservada: round3(Math.max(0, r.quantidadeReservada - bx.qtd)),
+              };
+            });
+            return {
+              ...o,
+              etapas: etapasAtualizadas,
+              progresso: novoProg,
+              status: todas ? ('concluido' as StatusOrdem) : o.status,
+              etapaAtual: todas ? 'Concluída e Liberada' : o.etapaAtual,
+              reservasMaterial: reservasAtualizadas ?? o.reservasMaterial,
+            };
+          })
+        : state.ordens;
+
+    const just = justificativaSupervisor?.trim() || undefined;
+    const nextApontamentos = state.apontamentos.map((a) =>
+      a.id === idApontamento
+        ? {
+            ...a,
+            qtdBoas,
+            refugo,
+            motivoRefugo: refugo > 0 ? motivoRefugo?.trim() : undefined,
+            validacaoStatus: 'Aprovado' as const,
+            validadoPor: usuarioNome,
+            validadoEm: new Date().toISOString(),
+            justificativaSupervisor: just,
+          }
+        : a
+    );
+
+    let nextAudit = appendAuditEntry(
+      state.auditLog,
+      usuarioNome,
+      'Apontamento Validado (Supervisor)',
+      `Apontamento #${idApontamento} (OP ${ap.numOp} Et.${ap.numeroEtapa}) APROVADO: ${qtdBoas} boas, ${refugo} refugo(s).${just ? ` Obs: ${just}` : ''}`
+    );
+
+    const notifications: ServiceNotification[] = [
+      {
+        mensagem: `✅ Apontamento #${idApontamento} (OP ${ap.numOp}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
+        tipo: 'success',
+      },
+    ];
+
+    if (materiaisBaixados.length > 0) {
+      const resumo = materiaisBaixados
+        .map((m) => `${fmtNum(m.qtd)} ${m.unidade} de ${m.nome}`)
+        .join(', ');
+      notifications.push({
+        mensagem: `📦 Backflush aplicado na aprovação: ${resumo}.`,
+        tipo: 'success',
+      });
+      nextAudit = appendAuditEntry(
+        nextAudit,
+        usuarioNome,
+        'Baixa Automática (Backflush)',
+        `OP ${ap.numOp} | Etapa ${ap.numeroEtapa} | Insumos consumidos: ${resumo}`
+      );
+    }
+
+    const nextState = await storageRepository.commit({
+      ...state,
+      materiais: nextMateriais,
+      ordens: nextOrdens,
+      apontamentos: nextApontamentos,
+      auditLog: nextAudit,
+    });
+
+    return { ok: true, data: nextState, notifications };
+  },
+
+  async rejeitarValidacao(
+    state: FabricaDatabaseState,
+    params: {
+      idApontamento: number;
+      justificativaSupervisor: string;
+      usuarioNome: string;
+    }
+  ): Promise<ServiceResult> {
+    const { idApontamento, justificativaSupervisor, usuarioNome } = params;
+    const just = justificativaSupervisor.trim();
+
+    if (isOnlineServerSession()) {
+      return apiClient.mutate(`/validacao/${idApontamento}/rejeitar`, 'POST', state, {
+        justificativaSupervisor: just,
+      });
+    }
+
+    if (!just) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [
+          {
+            mensagem: '⚠️ Informe a justificativa do supervisor para rejeitar o apontamento.',
+            tipo: 'warning',
+          },
+        ],
+        errorCode: 'JUSTIFICATIVA_OBRIGATORIA',
+      };
+    }
+
+    const ap = state.apontamentos.find((a) => a.id === idApontamento);
+    if (!ap) {
+      return {
+        ok: false,
+        data: state,
+        notifications: [{ mensagem: 'Apontamento não encontrado.', tipo: 'error' }],
+        errorCode: 'APONTAMENTO_NAO_ENCONTRADO',
+      };
+    }
+    if (ap.validacaoStatus !== 'Pendente') {
+      return {
+        ok: false,
+        data: state,
+        notifications: [
+          { mensagem: `Este registro já possui status '${ap.validacaoStatus || 'Aprovado'}'.`, tipo: 'warning' },
+        ],
+        errorCode: 'VALIDACAO_JA_PROCESSADA',
+      };
+    }
+
+    const nextApontamentos = state.apontamentos.map((a) =>
+      a.id === idApontamento
+        ? {
+            ...a,
+            qtdBoas: 0,
+            refugo: 0,
+            validacaoStatus: 'Rejeitado' as const,
+            validadoPor: usuarioNome,
+            validadoEm: new Date().toISOString(),
+            justificativaSupervisor: just,
+          }
+        : a
+    );
+
+    const totalValidoEtapa = nextApontamentos
+      .filter(
+        (a) =>
+          a.numOp === ap.numOp &&
+          a.numeroEtapa === ap.numeroEtapa &&
+          a.status === 'Concluido' &&
+          a.validacaoStatus !== 'Rejeitado'
+      )
+      .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+    const temAtivoEtapa = nextApontamentos.some(
+      (a) => a.numOp === ap.numOp && a.numeroEtapa === ap.numeroEtapa && a.status === 'Ativo'
+    );
+
+    const nextOrdens =
+      totalValidoEtapa === 0 && !temAtivoEtapa
+        ? state.ordens.map((o) => {
+            if (o.id !== ap.numOp) return o;
+            return {
+              ...o,
+              etapas: o.etapas?.map((e) =>
+                e.numeroEtapa === ap.numeroEtapa && e.statusExecucao !== 'Concluída'
+                  ? { ...e, statusExecucao: 'Pendente' as const }
+                  : e
+              ),
+            };
+          })
+        : state.ordens;
+
+    const nextAudit = appendAuditEntry(
+      state.auditLog,
+      usuarioNome,
+      'Apontamento Rejeitado (Supervisor)',
+      `Apontamento #${idApontamento} (OP ${ap.numOp} Et.${ap.numeroEtapa}) REJEITADO. Justificativa: ${just}`
+    );
+
+    const nextState = await storageRepository.commit({
+      ...state,
+      ordens: nextOrdens,
+      apontamentos: nextApontamentos,
+      auditLog: nextAudit,
+    });
+
+    return {
+      ok: true,
+      data: nextState,
+      notifications: [
+        {
+          mensagem: `❌ Apontamento #${idApontamento} rejeitado e registrado na auditoria.`,
+          tipo: 'warning',
         },
       ],
     };

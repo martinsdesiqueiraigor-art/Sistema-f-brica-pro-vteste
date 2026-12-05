@@ -128,3 +128,12 @@ Precedência estrita por posto (`CentroTrabalho`):
 - Bloqueio temporário por 15 min após 5 tentativas consecutivas inválidas de login.
 - Redefinição de senha pelo Admin gera senha temporária com troca obrigatória no próximo acesso.
 - Backup automático diário do arquivo `.db` (no login ou quando último backup > 24h), mantendo retenção configurável (padrão `30` dias) e alerta visual no Painel de Saúde se atrasado.
+
+### 8.5 Linha do Tempo & Carga de Máquinas — APS (Fase 7)
+1. **Carga por Etapa Aberta**: para cada etapa não concluída das OPs abertas, calcula as horas restantes com base no saldo residual (`horasNecessarias = saldoResidual * tempoCicloMinutos / 60`).
+2. **Disponibilidade Efetiva Diária**: `horasDisponiveisDia = capacidadeHorasDia * (eficiencia / 100)` nos dias úteis do horizonte (ou incluindo fins de semana quando habilitado).
+3. **Precedência Multinível & Sequencial**: etapas dentro da mesma OP respeitam sequência estrita (`10 -> 20 -> 30...`), e OPs Pai de montagem respeitam a disponibilidade das OPs Filhas (`jogo_completo` ou `estrito_100`).
+4. **Modos de Programação**:
+   - **Carga Bruta (`infinita`)**: expõe gargalos reais onde múltiplas OPs acumuladas superam 100% da capacidade diária da máquina.
+   - **Nivelamento Finito (`finita`)**: empurra operações sequencialmente para dias com saldo livre na máquina, recalculando a data fim prevista e o eventual atraso contra `previsaoEntrega`.
+

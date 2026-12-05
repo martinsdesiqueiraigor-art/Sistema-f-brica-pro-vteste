@@ -1,15 +1,28 @@
 import React, { useState } from 'react';
-import { Plus, Play, CheckCircle2, Eye, Edit3, Trash2, ArrowRight } from 'lucide-react';
-import { OrdemProducao, StatusOrdem } from '../types';
+import {
+  Plus,
+  CheckCircle2,
+  Eye,
+  Edit3,
+  Trash2,
+  Calendar,
+  AlertTriangle,
+  Lock,
+  Layers,
+  Wrench,
+} from 'lucide-react';
+import { ApontamentoMES, OrdemProducao, StatusOrdem } from '../types';
+import { getLiberacaoMontagemStatus, getResumoEtapasComPecas } from '../domain';
 
 interface Props {
   ordens: OrdemProducao[];
+  apontamentos?: ApontamentoMES[];
   onAbrirNovaOrdem: () => void;
-  onAvancarEtapa: (id: string) => void;
   onFinalizarOrdem: (id: string) => void;
   onEditarOrdem: (ordem: OrdemProducao) => void;
   onExcluirOrdem: (id: string) => void;
   onMudarStatus: (id: string, novoStatus: StatusOrdem) => void;
+  onConsultarOP?: (id: string) => void;
 }
 
 const COLUNAS: { id: StatusOrdem; titulo: string; cor: string; borda: string; badge: string }[] = [
@@ -45,14 +58,16 @@ const COLUNAS: { id: StatusOrdem; titulo: string; cor: string; borda: string; ba
 
 export const KanbanView: React.FC<Props> = ({
   ordens,
+  apontamentos = [],
   onAbrirNovaOrdem,
-  onAvancarEtapa,
   onFinalizarOrdem,
   onEditarOrdem,
   onExcluirOrdem,
   onMudarStatus,
+  onConsultarOP,
 }) => {
   const [draggedId, setDraggedId] = useState<string | null>(null);
+  const hojeStr = new Date().toISOString().split('T')[0];
 
   const handleDragStart = (e: React.DragEvent, id: string) => {
     e.dataTransfer.setData('text/plain', id);
@@ -80,7 +95,7 @@ export const KanbanView: React.FC<Props> = ({
             <span>📋</span> Kanban de Produção
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Arraste os cartões entre as colunas ou use os botões rápidos para avançar etapas
+            Acompanhe peças produzidas, saldo por operação e vínculo Pai/Filha entre OPs
           </p>
         </div>
 
@@ -88,10 +103,10 @@ export const KanbanView: React.FC<Props> = ({
           id="btnKanbanNovaOrdem"
           type="button"
           onClick={onAbrirNovaOrdem}
-          className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 self-start sm:self-auto"
+          className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 self-start sm:self-auto whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>+ Nova Ordem (OP)</span>
+          <span>Nova Ordem (OP)</span>
         </button>
       </div>
 
@@ -105,12 +120,12 @@ export const KanbanView: React.FC<Props> = ({
               id={`kanbanColuna-${col.id}`}
               onDragOver={handleDragOver}
               onDrop={(e) => handleDrop(e, col.id)}
-              className={`rounded-xl border ${col.borda} ${col.cor} p-3 min-h-[500px] flex flex-col transition-colors`}
+              className={`rounded-xl border ${col.borda} ${col.cor} p-3 min-h-[520px] flex flex-col transition-colors`}
             >
               {/* Cabeçalho da coluna */}
               <div className="flex items-center justify-between pb-3 mb-3 border-b border-slate-200/80 dark:border-slate-800">
                 <span className="font-bold text-xs text-slate-800 dark:text-slate-200">{col.titulo}</span>
-                <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${col.badge}`}>
+                <span className={`text-[11px] font-bold font-mono tabular-nums px-2 py-0.5 rounded-full ${col.badge}`}>
                   {cards.length}
                 </span>
               </div>
@@ -122,111 +137,200 @@ export const KanbanView: React.FC<Props> = ({
                     Nenhuma ordem nesta etapa.
                   </div>
                 ) : (
-                  cards.map((ordem) => (
-                    <div
-                      key={ordem.id}
-                      draggable
-                      onDragStart={(e) => handleDragStart(e, ordem.id)}
-                      className="bg-white dark:bg-slate-900 rounded-lg p-3.5 shadow-xs border border-slate-200 dark:border-slate-800 hover:shadow-md transition-all cursor-grab active:cursor-grabbing space-y-2.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-500">
-                            {ordem.id}
-                          </span>
-                          <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100 leading-snug">
-                            {ordem.produto}
-                          </h4>
-                        </div>
-                        {ordem.prioridade === 'urgente' && (
-                          <span className="text-[9px] px-1 py-0.2 bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400 font-bold uppercase rounded-xs">
-                            Urgente
-                          </span>
-                        )}
-                      </div>
+                  cards.map((ordem) => {
+                    const etapasResumo = getResumoEtapasComPecas(ordem, apontamentos);
+                    const libMontagem =
+                      ordem.tipoOp === 'pai_montagem'
+                        ? getLiberacaoMontagemStatus(ordem, ordens, apontamentos)
+                        : null;
+                    const atrasada =
+                      Boolean(ordem.previsaoEntrega) &&
+                      ordem.status !== 'concluido' &&
+                      (ordem.previsaoEntrega || '') < hojeStr;
 
-                      <div className="text-[11px] text-slate-500 dark:text-slate-400 space-y-0.5">
-                        <div className="flex justify-between">
-                          <span>Quantidade:</span>
-                          <strong className="text-slate-700 dark:text-slate-300">{ordem.quantidade} un</strong>
-                        </div>
-                        <div className="flex justify-between">
-                          <span>Operador:</span>
-                          <span>{ordem.operador}</span>
-                        </div>
-                        {ordem.etapaAtual && (
-                          <div className="text-amber-600 dark:text-amber-400 text-[10px] font-medium pt-0.5 truncate">
-                            ⚙️ {ordem.etapaAtual}
+                    return (
+                      <div
+                        key={ordem.id}
+                        draggable
+                        onDragStart={(e) => handleDragStart(e, ordem.id)}
+                        className="bg-white dark:bg-slate-900 rounded-lg p-3.5 shadow-xs border border-slate-200 dark:border-slate-800 hover:shadow-md transition-all cursor-grab active:cursor-grabbing space-y-2.5"
+                      >
+                        {/* Identificação OP + Meta */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-[11px] font-mono font-extrabold text-amber-600 dark:text-amber-500 tabular-nums">
+                                {ordem.id}
+                              </span>
+                              <span className="text-slate-300 dark:text-slate-700">·</span>
+                              <span className="text-[11px] font-mono font-bold text-slate-700 dark:text-slate-200 tabular-nums">
+                                Meta {ordem.quantidade} pç
+                              </span>
+                            </div>
+                            <h4 className="font-bold text-xs text-slate-900 dark:text-slate-100 leading-snug mt-0.5">
+                              {ordem.produto}
+                            </h4>
                           </div>
-                        )}
-                      </div>
-
-                      {/* Barra de Progresso */}
-                      <div className="space-y-1 pt-1">
-                        <div className="flex justify-between text-[10px] text-slate-400">
-                          <span>Progresso</span>
-                          <span className="font-bold text-slate-700 dark:text-slate-300">{ordem.progresso}%</span>
-                        </div>
-                        <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                          <div
-                            className="h-full bg-amber-600 dark:bg-amber-500 rounded-full transition-all duration-300"
-                            style={{ width: `${ordem.progresso}%` }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Botões de Ação do Card */}
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                        <div className="flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => onEditarOrdem(ordem)}
-                            title="Editar Ordem"
-                            className="p-1 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Edit3 className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onExcluirOrdem(ordem.id)}
-                            title="Excluir Ordem"
-                            className="p-1 rounded text-slate-400 hover:text-red-600 hover:bg-slate-100 dark:hover:bg-slate-800"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        <div className="flex items-center gap-1.5">
-                          {ordem.status !== 'concluido' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => onAvancarEtapa(ordem.id)}
-                                title="Avançar Etapa (+15%)"
-                                className="px-2 py-1 bg-amber-600 hover:bg-amber-700 text-white rounded text-[11px] font-semibold flex items-center gap-0.5 shadow-xs"
-                              >
-                                <Play className="w-3 h-3" />
-                                <span>+15%</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => onFinalizarOrdem(ordem.id)}
-                                title="Concluir Ordem (100%)"
-                                className="p-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold"
-                              >
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                          {ordem.status === 'concluido' && (
-                            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
-                              <CheckCircle2 className="w-3.5 h-3.5" /> Liberada
+                          {ordem.prioridade === 'urgente' && (
+                            <span className="text-[9px] px-1.5 py-0.5 bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-400 font-bold uppercase rounded-xs shrink-0">
+                              Urgente
                             </span>
                           )}
                         </div>
+
+                        {/* Metadados: Vínculo Pai/Filha, Entrega e Estoque */}
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
+                          {ordem.tipoOp === 'filha_componente' && ordem.opPaiId && (
+                            <span className="font-mono font-semibold text-blue-700 dark:text-blue-300">
+                              Filha de {ordem.opPaiId}
+                            </span>
+                          )}
+                          {libMontagem?.ehMontagemPai && (
+                            <span className="inline-flex items-center gap-1 font-mono font-semibold text-amber-700 dark:text-amber-300 tabular-nums">
+                              <Layers className="w-3 h-3" />
+                              OP Pai: {libMontagem.filhasConcluidas}/{libMontagem.totalFilhas} filhas · {libMontagem.qtdJogosLiberados}/{ordem.quantidade} cj
+                            </span>
+                          )}
+                          {ordem.previsaoEntrega && (
+                            <span
+                              className={`inline-flex items-center gap-1 font-mono tabular-nums ${
+                                atrasada
+                                  ? 'text-red-600 dark:text-red-400 font-bold'
+                                  : 'text-slate-500 dark:text-slate-400'
+                              }`}
+                            >
+                              {atrasada ? <AlertTriangle className="w-3 h-3" /> : <Calendar className="w-3 h-3" />}
+                              {atrasada ? `Atrasada (${ordem.previsaoEntrega})` : `Entrega ${ordem.previsaoEntrega}`}
+                            </span>
+                          )}
+                          {ordem.statusEstoque && (
+                            <span
+                              className={`inline-flex items-center gap-1 font-semibold ${
+                                ordem.statusEstoque === 'Liberado'
+                                  ? 'text-emerald-700 dark:text-emerald-400'
+                                  : 'text-amber-700 dark:text-amber-400'
+                              }`}
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                              {ordem.statusEstoque === 'Liberado' ? 'MP Liberada' : 'Pendente MP'}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Operador Responsável */}
+                        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-0.5">
+                          <span>Responsável:</span>
+                          <span className="font-medium text-slate-700 dark:text-slate-300">{ordem.operador}</span>
+                        </div>
+
+                        {/* Operações do Roteiro em Peças */}
+                        <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                          <div className="flex items-center justify-between text-[10px] font-semibold text-slate-400">
+                            <span>Operações (peças boas / meta)</span>
+                            <span>Saldo</span>
+                          </div>
+
+                          {etapasResumo.length > 0 ? (
+                            <div className="space-y-1.5">
+                              {etapasResumo.map((et) => (
+                                <div
+                                  key={et.id}
+                                  className="p-2 rounded-md border border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] space-y-0.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                      Et. {et.numeroEtapa} · {et.descricaoEtapa}
+                                    </span>
+                                    <span
+                                      className={`font-mono font-bold tabular-nums shrink-0 ${
+                                        et.saldo === 0
+                                          ? 'text-emerald-600 dark:text-emerald-400'
+                                          : 'text-amber-600 dark:text-amber-400'
+                                      }`}
+                                    >
+                                      {et.saldo === 0 ? 'Concluída' : `${et.saldo} pç`}
+                                    </span>
+                                  </div>
+
+                                  <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500 dark:text-slate-400">
+                                    <span className="inline-flex items-center gap-1 truncate">
+                                      <Wrench className="w-2.5 h-2.5 shrink-0" />
+                                      <span className="font-mono">{et.codigoMaquinaPadrao}</span>
+                                      {et.emExecucao && (
+                                        <span className="text-blue-600 dark:text-blue-400 font-semibold truncate">
+                                          · Em execução{et.operadorAtivo ? ` (${et.operadorAtivo})` : ''}
+                                        </span>
+                                      )}
+                                    </span>
+                                    <span className="font-mono tabular-nums shrink-0 text-slate-700 dark:text-slate-300 font-semibold">
+                                      {et.boas}/{et.meta} pç
+                                      {et.refugo > 0 && (
+                                        <span className="text-red-600 dark:text-red-400"> (+{et.refugo} ref.)</span>
+                                      )}
+                                    </span>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-[11px] text-slate-400 italic py-1">
+                              {ordem.etapaAtual || 'Sem etapas detalhadas'}
+                            </div>
+                          )}
+                        </div>
+
+                        {/* Botões de Ação do Card */}
+                        <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+                          <div className="flex items-center gap-1">
+                            {onConsultarOP && (
+                              <button
+                                type="button"
+                                onClick={() => onConsultarOP(ordem.id)}
+                                title="Ver Ficha da OP"
+                                className="p-1.5 rounded text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                              >
+                                <Eye className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onEditarOrdem(ordem)}
+                              title="Editar Ordem"
+                              className="p-1.5 rounded text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onExcluirOrdem(ordem.id)}
+                              title="Excluir Ordem"
+                              className="p-1.5 rounded text-slate-400 hover:text-red-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {ordem.status !== 'concluido' ? (
+                              <button
+                                type="button"
+                                onClick={() => onFinalizarOrdem(ordem.id)}
+                                title="Concluir Ordem"
+                                className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                <span>Concluir</span>
+                              </button>
+                            ) : (
+                              <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1">
+                                <CheckCircle2 className="w-3.5 h-3.5" /> Liberada
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -236,3 +340,4 @@ export const KanbanView: React.FC<Props> = ({
     </div>
   );
 };
+

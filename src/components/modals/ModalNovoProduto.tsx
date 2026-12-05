@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle } from 'lucide-react';
-import { Produto } from '../../types';
+import { Produto, TipoItemProduto } from '../../types';
 
 interface Props {
   isOpen: boolean;
@@ -11,6 +11,7 @@ interface Props {
     nome: string;
     codigo: string;
     categoria: string;
+    tipoItem?: TipoItemProduto;
     spec: string;
   }) => void;
 }
@@ -25,6 +26,13 @@ const CATEGORIAS_PADRAO = [
   'Outros',
 ];
 
+const TIPOS_ITEM_OPTIONS: { value: TipoItemProduto; label: string }[] = [
+  { value: 'acabado', label: 'Produto Acabado (Conjunto / Montagem Final)' },
+  { value: 'semiacabado', label: 'Item Fabricado Interno (Semiacabado · Gera OP Filha)' },
+  { value: 'insumo', label: 'Insumo / Componente Comprado' },
+  { value: 'materia_prima', label: 'Matéria-Prima Bruta' },
+];
+
 export const ModalNovoProduto: React.FC<Props> = ({
   isOpen,
   onClose,
@@ -34,6 +42,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
   const [nome, setNome] = useState('');
   const [codigo, setCodigo] = useState('');
   const [categoria, setCategoria] = useState('Cilindros Hidráulicos');
+  const [tipoItem, setTipoItem] = useState<TipoItemProduto>('acabado');
   const [spec, setSpec] = useState('');
   const [erro, setErro] = useState('');
 
@@ -42,11 +51,13 @@ export const ModalNovoProduto: React.FC<Props> = ({
       setNome(produtoParaEditar.nome);
       setCodigo(produtoParaEditar.codigo);
       setCategoria(produtoParaEditar.categoria || 'Cilindros Hidráulicos');
+      setTipoItem(produtoParaEditar.tipoItem || 'acabado');
       setSpec(produtoParaEditar.spec || '');
     } else {
       setNome('');
       setCodigo('');
       setCategoria('Cilindros Hidráulicos');
+      setTipoItem('acabado');
       setSpec('');
     }
     setErro('');
@@ -66,6 +77,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
       nome: nome.trim(),
       codigo: codigo.trim() || `PRD-${Math.floor(100 + Math.random() * 900)}`,
       categoria,
+      tipoItem,
       spec: spec.trim(),
     });
 
@@ -121,7 +133,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
               type="text"
               value={nome}
               onChange={(e) => setNome(e.target.value)}
-              placeholder="Ex: Guindaste, Filetadora 100, Cilindro Dupla Ação..."
+              placeholder="Ex: Cilindro Hidráulico CH-100, Haste Cromada, Camisa..."
               className="w-full px-3.5 py-2.5 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
               required
             />
@@ -137,7 +149,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
                 type="text"
                 value={codigo}
                 onChange={(e) => setCodigo(e.target.value)}
-                placeholder="Ex: Gui 001, FI 100, CH-150"
+                placeholder="Ex: CH-100, CH100-HST"
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden"
               />
             </div>
@@ -159,6 +171,24 @@ export const ModalNovoProduto: React.FC<Props> = ({
                 ))}
               </select>
             </div>
+          </div>
+
+          <div>
+            <label htmlFor="fProdutoTipoItemSelect" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Classificação na Engenharia (BOM Multinível)
+            </label>
+            <select
+              id="fProdutoTipoItemSelect"
+              value={tipoItem}
+              onChange={(e) => setTipoItem(e.target.value as TipoItemProduto)}
+              className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
+            >
+              {TIPOS_ITEM_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>

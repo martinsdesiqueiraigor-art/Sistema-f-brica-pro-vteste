@@ -26,7 +26,7 @@ import {
   ScanLine,
   Maximize2,
   Minimize2,
-  BadgeCheck,
+  FileText,
 } from 'lucide-react';
 import {
   OrdemProducao,
@@ -35,6 +35,8 @@ import {
   ParadaMaquina,
   OperadorMES,
   EtapaExecucaoOP,
+  DesenhoAnexo,
+  ParametrosSistema,
 } from '../types';
 import {
   formatarDuracaoHMS,
@@ -44,7 +46,8 @@ import {
 } from '../domain';
 import { useBarcodeHidScanner } from '../hooks';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
-import { QrLabelsModal } from './modals/QrLabelsModal';
+import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
+import { RetomarParadaModal } from './modals/RetomarParadaModal';
 
 const MOTIVOS_REFUGO_PADRAO = [
   'Dimensão fora da tolerância',
@@ -61,12 +64,14 @@ interface Props {
   operadores: OperadorMES[];
   apontamentos: ApontamentoMES[];
   paradas: ParadaMaquina[];
+  desenhos?: DesenhoAnexo[];
+  parametrosSistema?: ParametrosSistema;
   operadorAtivo: OperadorMES;
   onMudarOperador: (op: OperadorMES) => void;
   onIniciarProducao: (numOp: string, numeroEtapa: number, codigoMaquina: string) => Promise<boolean> | void;
   onFecharApontamento: (id: number, qtdBoas: number, refugo: number, motivoRefugo?: string) => Promise<boolean> | void;
   onRegistrarParada: (codigoMaquina: string, motivo: ParadaMaquina['motivo'], observacoes?: string) => Promise<boolean> | void;
-  onRetomarParada: (id: number) => Promise<boolean> | void;
+  onRetomarParada: (id: number, comentarioRetomada?: string) => Promise<boolean> | void;
   isSubmitting?: boolean;
 }
 
@@ -76,6 +81,8 @@ export const TerminalOperadorView: React.FC<Props> = ({
   operadores,
   apontamentos,
   paradas,
+  desenhos = [],
+  parametrosSistema,
   operadorAtivo,
   onMudarOperador,
   onIniciarProducao,
@@ -95,12 +102,17 @@ export const TerminalOperadorView: React.FC<Props> = ({
   // Fase 3: Modo Kiosk & Leitor QR/Barras (Câmera + USB HID)
   const [modoKiosk, setModoKiosk] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
-  const [crachasOpen, setCrachasOpen] = useState(false);
   const [scannerInputText, setScannerInputText] = useState('');
   const [scanFeedback, setScanFeedback] = useState<{
     mensagem: string;
     tipo: 'success' | 'warning' | 'error';
   } | null>(null);
+  const [desenhoParaVisualizar, setDesenhoParaVisualizar] = useState<{
+    desenho: DesenhoAnexo;
+    produtoNome?: string;
+    numeroDesenho?: string;
+  } | null>(null);
+  const [paradaParaRetomar, setParadaParaRetomar] = useState<ParadaMaquina | null>(null);
 
   // Estado do modal/card de fechamento de apontamento
   const [apontamentoParaFechar, setApontamentoParaFechar] = useState<ApontamentoMES | null>(null);
@@ -180,21 +192,33 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
   // Histórico do turno atual (apontamentos fechados do operador hoje)
   const hojeStr = new Date().toISOString().split('T')[0];
+  const encontrarDesenhoDaOp = (op?: OrdemProducao): DesenhoAnexo | undefined => {
+    if (!op) return undefined;
+    return (
+      desenhos.find((d) => d.opId === op.id) ||
+      (op.produtoId ? desenhos.find((d) => d.produtoId === op.produtoId) : undefined)
+    );
+  };
+  const desenhoOrdemAtual = encontrarDesenhoDaOp(ordemAtual);
+
   const historicoHoje = apontamentos.filter(
     (a) =>
       a.operadorMatricula === operadorAtivo.matricula &&
       a.status === 'Concluido' &&
       a.dataHoraInicio.startsWith(hojeStr)
   );
+  const historicoHojeValidos = historicoHoje.filter(
+    (a) => a.validacaoStatus !== 'Rejeitado'
+  );
 
-  const totalProduzidoHoje = historicoHoje.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-  const totalRefugoHoje = historicoHoje.reduce((acc, a) => acc + (a.refugo || 0), 0);
+  const totalProduzidoHoje = historicoHojeValidos.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+  const totalRefugoHoje = historicoHojeValidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
 
   // Formatação de duração em HH:MM:SS
   const formatarDuracao = (inicioIso: string) => formatarDuracaoHMS(inicioIso);
 
   const getEtapaBloqueioStatus = (op: OrdemProducao, et: EtapaExecucaoOP) =>
-    calcularBloqueioEtapa(op, et, apontamentos);
+    calcularBloqueioEtapa(op, et, apontamentos, ordens);
 
   const getLimiteMaximoParaApontamento = (ap: ApontamentoMES) =>
     calcularLimiteApontamento(ap, ordens, apontamentos);
@@ -516,7 +540,8 @@ export const TerminalOperadorView: React.FC<Props> = ({
   };
 
   useBarcodeHidScanner({
-    enabled: !apontamentoParaFechar && !scannerOpen && !crachasOpen,
+    enabled:
+      !apontamentoParaFechar && !scannerOpen && !paradaParaRetomar && !desenhoParaVisualizar,
     onScan: handleCodigoLido,
   });
 
@@ -549,7 +574,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Troca Rápida de Operador + Crachás QR + Kiosk */}
+        {/* Troca Rápida de Operador + Regras + Kiosk */}
         <div className="flex flex-wrap items-center gap-2 bg-slate-950/70 p-2 rounded-xl border border-slate-800">
           <User className="w-4 h-4 text-slate-400 ml-1" />
           <select
@@ -566,16 +591,6 @@ export const TerminalOperadorView: React.FC<Props> = ({
               </option>
             ))}
           </select>
-
-          <button
-            type="button"
-            onClick={() => setCrachasOpen(true)}
-            className="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 cursor-pointer min-h-[40px] whitespace-nowrap"
-            title="Imprimir crachás QR de operadores"
-          >
-            <BadgeCheck className="w-4 h-4 text-amber-400" />
-            <span>Crachás QR</span>
-          </button>
 
           <button
             type="button"
@@ -846,9 +861,27 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
               {/* Seleção de OP */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                  1. Selecione a Ordem de Produção (OP) *
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    1. Selecione a Ordem de Produção (OP) *
+                  </label>
+                  {desenhoOrdemAtual && ordemAtual && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDesenhoParaVisualizar({
+                          desenho: desenhoOrdemAtual,
+                          produtoNome: ordemAtual.produto,
+                          numeroDesenho: ordemAtual.numeroDesenho,
+                        })
+                      }
+                      className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <FileText className="w-3 h-3" />
+                      <span>Desenho Técnico</span>
+                    </button>
+                  )}
+                </div>
                 <select
                   value={opSelecionada}
                   onChange={(e) => {
@@ -1108,18 +1141,41 @@ export const TerminalOperadorView: React.FC<Props> = ({
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between pt-2 border-t border-blue-100 dark:border-blue-900/40">
+                      <div className="flex items-center justify-between gap-2 pt-2 border-t border-blue-100 dark:border-blue-900/40">
                         <span className="text-[11px] text-slate-500">
                           Início às {new Date(ap.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => abrirModalFechar(ap)}
-                          className="min-h-[40px] px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Check className="w-3.5 h-3.5" />
-                          <span>Fechar / Apontar Peças</span>
-                        </button>
+                        <div className="flex items-center gap-2">
+                          {(() => {
+                            const opAp = ordens.find((o) => o.id === ap.numOp);
+                            const desAp = encontrarDesenhoDaOp(opAp);
+                            if (!desAp || !opAp) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDesenhoParaVisualizar({
+                                    desenho: desAp,
+                                    produtoNome: opAp.produto,
+                                    numeroDesenho: opAp.numeroDesenho,
+                                  })
+                                }
+                                className="min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
+                              >
+                                <FileText className="w-3.5 h-3.5 text-amber-500" />
+                                <span>Desenho</span>
+                              </button>
+                            );
+                          })()}
+                          <button
+                            type="button"
+                            onClick={() => abrirModalFechar(ap)}
+                            className="min-h-[40px] px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
+                          >
+                            <Check className="w-3.5 h-3.5" />
+                            <span>Fechar / Apontar Peças</span>
+                          </button>
+                        </div>
                       </div>
                     </motion.div>
                   ))}
@@ -1246,9 +1302,39 @@ export const TerminalOperadorView: React.FC<Props> = ({
                           <span className="text-sm font-bold text-slate-800 dark:text-slate-100">
                             {op.produto}
                           </span>
+                          {op.tipoOp === 'filha_componente' && op.opPaiId && (
+                            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                              Filha de {op.opPaiId}
+                            </span>
+                          )}
+                          {op.tipoOp === 'pai_montagem' && (
+                            <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-950 text-amber-800 dark:text-amber-300">
+                              OP Pai · Montagem
+                            </span>
+                          )}
                           <span className="text-xs text-slate-500 dark:text-slate-400">
-                            • Lote: <strong className="text-slate-700 dark:text-slate-200">{op.quantidade} un</strong>
+                            • Lote: <strong className="text-slate-700 dark:text-slate-200 font-mono tabular-nums">{op.quantidade} un</strong>
                           </span>
+                          {(() => {
+                            const desOp = encontrarDesenhoDaOp(op);
+                            if (!desOp) return null;
+                            return (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDesenhoParaVisualizar({
+                                    desenho: desOp,
+                                    produtoNome: op.produto,
+                                    numeroDesenho: op.numeroDesenho,
+                                  })
+                                }
+                                className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-blue-100"
+                              >
+                                <FileText className="w-3 h-3" />
+                                <span>Desenho Técnico</span>
+                              </button>
+                            );
+                          })()}
                           {op.status === 'concluido' && (
                             <motion.span
                               initial={{ scale: 0.8, opacity: 0 }}
@@ -1355,7 +1441,9 @@ export const TerminalOperadorView: React.FC<Props> = ({
                                     : isEmExecucao
                                     ? 'Em Execução'
                                     : bloqueio.bloqueada
-                                    ? 'Aguardando anterior'
+                                    ? bloqueio.etapaAnteriorNumero === null
+                                      ? 'Aguardando OPs filhas'
+                                      : 'Aguardando anterior'
                                     : 'Liberada'}
                                 </span>
                                 <span className="font-mono">
@@ -1517,7 +1605,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
                     <button
                       type="button"
-                      onClick={() => onRetomarParada(p.id)}
+                      onClick={() => setParadaParaRetomar(p)}
                       className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all flex items-center gap-1 shrink-0 cursor-pointer"
                     >
                       <Wrench className="w-3.5 h-3.5" />
@@ -1591,9 +1679,19 @@ export const TerminalOperadorView: React.FC<Props> = ({
                           {item.dataHoraFim ? ` ➔ ${new Date(item.dataHoraFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}` : ''}
                         </td>
                         <td className="py-2.5 px-3">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
-                            ✅ Fechado
-                          </span>
+                          {item.validacaoStatus === 'Pendente' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300">
+                              Pendente Supervisão
+                            </span>
+                          ) : item.validacaoStatus === 'Rejeitado' ? (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300">
+                              Rejeitado
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400">
+                              Fechado
+                            </span>
+                          )}
                         </td>
                       </motion.tr>
                     );
@@ -1845,11 +1943,20 @@ export const TerminalOperadorView: React.FC<Props> = ({
         onDetected={handleCodigoLido}
       />
 
-      <QrLabelsModal
-        isOpen={crachasOpen}
-        onClose={() => setCrachasOpen(false)}
-        modo="operadores"
-        operadores={operadores}
+      <DesenhoViewerModal
+        isOpen={desenhoParaVisualizar !== null}
+        onClose={() => setDesenhoParaVisualizar(null)}
+        desenho={desenhoParaVisualizar?.desenho || null}
+        produtoNome={desenhoParaVisualizar?.produtoNome}
+        numeroDesenho={desenhoParaVisualizar?.numeroDesenho}
+      />
+
+      <RetomarParadaModal
+        parada={paradaParaRetomar}
+        minMinutosComentario={parametrosSistema?.comentarioParadaMin ?? 15}
+        onClose={() => setParadaParaRetomar(null)}
+        onConfirmar={onRetomarParada}
+        isSubmitting={isSubmitting}
       />
     </div>
   );

@@ -1,5 +1,8 @@
 export type StatusOrdem = 'planejado' | 'producao' | 'teste' | 'concluido' | 'pendente';
 export type PrioridadeOrdem = 'baixa' | 'media' | 'alta' | 'urgente';
+export type TipoItemProduto = 'materia_prima' | 'insumo' | 'semiacabado' | 'acabado';
+export type TipoOrdemProducao = 'padrao' | 'pai_montagem' | 'filha_componente';
+export type ModoLiberacaoMontagem = 'jogo_completo' | 'estrito_100';
 
 export interface Produto {
   id: number;
@@ -7,6 +10,7 @@ export interface Produto {
   codigo: string;
   numeroDesenho?: string;
   categoria?: string;
+  tipoItem?: TipoItemProduto;
   spec?: string;
   ativo?: boolean;
 }
@@ -54,6 +58,8 @@ export interface EtapaExecucaoOP {
   statusExecucao: 'Pendente' | 'Em Execução' | 'Concluída';
 }
 
+export type ValidacaoStatus = 'Aprovado' | 'Pendente' | 'Rejeitado';
+
 export interface ApontamentoMES {
   id: number;
   numOp: string;
@@ -68,6 +74,11 @@ export interface ApontamentoMES {
   dataHoraInicio: string; // ISO string
   dataHoraFim?: string;
   status: 'Ativo' | 'Concluido';
+  validacaoStatus?: ValidacaoStatus;
+  fechadoAutomaticamente?: boolean;
+  validadoPor?: string;
+  validadoEm?: string;
+  justificativaSupervisor?: string;
 }
 
 export interface ParadaMaquina {
@@ -86,6 +97,26 @@ export interface ParadaMaquina {
   dataHoraInicio: string;
   dataHoraFim?: string;
   observacoes?: string;
+  comentarioRetomada?: string;
+}
+
+export interface DesenhoAnexo {
+  id: number;
+  produtoId: number;
+  opId?: string | null;
+  nomeArquivo: string;
+  mimeType: 'application/pdf' | 'image/png' | 'image/jpeg';
+  tamanhoBytes: number;
+  enviadoPor: string;
+  criadoEm: string;
+  dataUrlOffline?: string;
+}
+
+export interface ParametrosSistema {
+  fimTurno: string; // HH:MM ex: "22:00"
+  comentarioParadaMin: number; // minutos ex: 15
+  oeeMetaPadrao?: number; // % ex: 85
+  retencaoBackupDias?: number; // dias ex: 30
 }
 
 export interface ReservaMaterialOP {
@@ -117,6 +148,9 @@ export interface OrdemProducao {
   etapas?: EtapaExecucaoOP[];
   reservasMaterial?: ReservaMaterialOP[];
   statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
+  opPaiId?: string | null;
+  tipoOp?: TipoOrdemProducao;
+  modoLiberacaoMontagem?: ModoLiberacaoMontagem;
 }
 
 export interface OrdemServico {
@@ -134,12 +168,14 @@ export interface OrdemServico {
 export interface ItemBoM {
   materialId?: number;
   materialNome: string;
+  componenteProdutoId?: number; // Referência para subitem fabricado internamente (semiacabado)
+  componenteProdutoNome?: string;
   tipoConsumo?: 'linear_metros' | 'unitario';
   nomePeca?: string; // Ex: "Haste", "Camisa", "Êmbolo"
   medidaMm?: number; // Comprimento de corte da peça em mm (para barras/tubos)
   perdaCorteMm?: number; // Perda de corte / sobremetal em mm
   qtdPecasPorProduto?: number; // Quantas peças dessa medida por unidade do produto
-  quantidadePorUnidade: number; // Em metros (se linear) ou unidade do material (litros, jogos, un, kg)
+  quantidadePorUnidade: number; // Em metros (se linear) ou unidade do material / subproduto
   unidade?: string;
 }
 
@@ -155,7 +191,8 @@ export interface CentroTrabalho {
   id: number;
   codigo: string; // Ex: TR-01, CNC-01, SR-01
   nome: string;
-  capacidade: number; // pecas/dia
+  capacidade: number; // pecas/dia (referência calculada ou legado)
+  capacidadeHorasDia?: number; // horas disponíveis por dia (ex: 8h/dia)
   eficiencia: number; // %
   operador: string;
   status: 'ativo' | 'manutencao' | 'parado';
@@ -202,4 +239,185 @@ export interface UsuarioApp {
   matricula?: string;
   role: 'admin' | 'engenheiro' | 'producao' | 'operador';
   turno?: string;
+  trocarSenhaProximoAcesso?: boolean;
 }
+
+export interface BackupHistoricoItem {
+  id: number;
+  arquivoNome: string;
+  tamanhoBytes: number;
+  tipo: 'automatico' | 'manual';
+  criadoPor: string;
+  criadoEm: string;
+}
+
+export interface SaudeSistemaInfo {
+  dbSizeBytes: number;
+  walSizeBytes: number;
+  desenhosBytes: number;
+  backupsTotalBytes: number;
+  totalOrdens: number;
+  totalApontamentos: number;
+  totalParadas: number;
+  totalAuditoria: number;
+  uptimeSeconds: number;
+  ultimoBackupEm: string | null;
+  horasDesdeUltimoBackup: number | null;
+  alertaSemBackup24h: boolean;
+  retencaoBackupDias: number;
+  oeeMetaPadrao: number;
+  backups: BackupHistoricoItem[];
+}
+
+export interface RelatorioOeeMaquinaItem {
+  codigoMaquina: string;
+  nomeMaquina: string;
+  capacidadeHorasDia: number;
+  disponibilidade: number;
+  performance: number;
+  qualidade: number;
+  oee: number;
+  pecasBoas: number;
+  refugo: number;
+  minutosTrabalhados: number;
+  minutosParados: number;
+  metaOee: number;
+}
+
+export interface RelatorioParetoParadaItem {
+  motivo: string;
+  ocorrencias: number;
+  minutosPerdidos: number;
+  percentualIsolado: number;
+  percentualAcumulado: number;
+}
+
+export interface RelatorioAgingOpItem {
+  opId: string;
+  produto: string;
+  numeroDesenho: string;
+  status: StatusOrdem;
+  dataInicio: string;
+  previsaoEntrega?: string;
+  diasAberta: number;
+  atrasada: boolean;
+  meta: number;
+  produzidas: number;
+  saldo: number;
+  progresso: number;
+}
+
+export interface RelatorioProdutividadeOperadorItem {
+  matricula: string;
+  nome: string;
+  turno: string;
+  totalApontamentos: number;
+  minutosTrabalhados: number;
+  pecasBoas: number;
+  refugo: number;
+  taxaQualidade: number;
+  pecasPorHora: number;
+}
+
+export interface HistoricoApontamentosPage {
+  items: ApontamentoMES[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export type ModoAps = 'infinita' | 'finita';
+
+export interface ApsAlocacaoBloco {
+  opId: string;
+  opPaiId?: string | null;
+  tipoOp?: TipoOrdemProducao;
+  produto: string;
+  numeroEtapa: number;
+  descricaoEtapa: string;
+  codigoMaquina: string;
+  prioridade: PrioridadeOrdem;
+  statusOp: StatusOrdem;
+  saldoPecas: number;
+  horasNecessarias: number;
+  dataInicioPrevista: string;
+  dataFimPrevista: string;
+  previsaoEntrega?: string;
+  atrasoEntregaDias: number;
+  bloqueadaPorFilhas: boolean;
+  alocacaoPorDia: Record<string, number>;
+}
+
+export interface ApsDiaCargaMaquina {
+  dataIso: string;
+  labelDia: string;
+  isFimDeSemana: boolean;
+  horasCapacidade: number;
+  horasAlocadas: number;
+  ocupacaoPercent: number;
+  sobrecarga: boolean;
+  blocos: Array<{
+    opId: string;
+    produto: string;
+    numeroEtapa: number;
+    descricaoEtapa: string;
+    horasAlocadas: number;
+    atrasada: boolean;
+  }>;
+}
+
+export interface ApsCargaMaquinaResumo {
+  codigoMaquina: string;
+  nomeMaquina: string;
+  statusOperacional: string;
+  capacidadeHorasDia: number;
+  eficiencia: number;
+  horasDisponiveisDia: number;
+  horasTotaisProgramadas: number;
+  horasTotaisCapacidade: number;
+  ocupacaoMediaPercent: number;
+  picoOcupacaoPercent: number;
+  diasSobrecarga: number;
+  ehGargalo: boolean;
+  filaEtapas: ApsAlocacaoBloco[];
+  dias: ApsDiaCargaMaquina[];
+}
+
+export interface ApsCronogramaOpResumo {
+  opId: string;
+  opPaiId?: string | null;
+  tipoOp?: TipoOrdemProducao;
+  produto: string;
+  prioridade: PrioridadeOrdem;
+  quantidade: number;
+  status: StatusOrdem;
+  dataInicioOriginal: string;
+  dataInicioPlanejada: string;
+  dataFimPrevista: string;
+  previsaoEntrega?: string;
+  atrasoDias: number;
+  horasRestantes: number;
+  maquinasEnvolvidas: string[];
+  etapasAlocadas: ApsAlocacaoBloco[];
+}
+
+export interface ApsCargaMaquinasResultado {
+  dataBaseIso: string;
+  horizonteDias: number;
+  modo: ModoAps;
+  incluirFinsDeSemana: boolean;
+  totalOpsAbertas: number;
+  totalHorasProgramadas: number;
+  maquinasEmGargalo: number;
+  opsComAtraso: number;
+  diasHorizon: Array<{
+    dataIso: string;
+    labelDia: string;
+    isFimDeSemana: boolean;
+  }>;
+  maquinas: ApsCargaMaquinaResumo[];
+  cronogramaOps: ApsCronogramaOpResumo[];
+}
+
+

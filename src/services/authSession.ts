@@ -37,6 +37,12 @@ export const authSession = {
     notify();
   },
 
+  updateUser(user: UsuarioApp): void {
+    if (!session.token) return;
+    session = { token: session.token, user };
+    notify();
+  },
+
   clear(): void {
     if (session.token === null && session.user === null) return;
     session = { token: null, user: null };

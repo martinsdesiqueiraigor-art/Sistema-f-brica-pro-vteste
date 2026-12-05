@@ -109,36 +109,99 @@ def get_auth_status() -> Dict[str, Any]:
     }
 
 
-def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
+def authenticate_user_detailed(username: str, password: str) -> Dict[str, Any]:
     username_clean = username.strip()
     if not username_clean or not password:
-        return None
+        return {"ok": False, "code": "MISSING_CREDENTIALS", "message": "Informe usuário e senha.", "status": 400}
 
     env_pass = get_env_admin_passcode()
     if env_pass and username_clean.lower() == "admin":
         if hmac.compare_digest(password.encode("utf-8"), env_pass.encode("utf-8")):
             return {
-                "username": "admin",
-                "name": "Administrador PCP",
-                "role": "admin",
-                "matricula": None,
-                "turno": "Turno A",
+                "ok": True,
+                "user": {
+                    "username": "admin",
+                    "name": "Administrador PCP",
+                    "role": "admin",
+                    "matricula": None,
+                    "turno": "Turno A",
+                    "trocarSenhaProximoAcesso": False,
+                },
             }
-        return None
+        return {"ok": False, "code": "INVALID_CREDENTIALS", "message": "Usuário ou senha inválidos.", "status": 401}
 
-    with db_transaction(write=False) as conn:
+    now = datetime.now(timezone.utc)
+    with db_transaction(write=True) as conn:
         row = conn.execute(
-            "SELECT username, name, matricula, role, turno, password_hash, ativo FROM usuarios WHERE username = ?",
+            """
+            SELECT username, name, matricula, role, turno, password_hash, ativo,
+                   trocar_senha_proximo_acesso, tentativas_falhas, bloqueado_ate
+            FROM usuarios WHERE username = ?
+            """,
             (username_clean,),
         ).fetchone()
         if not row or not row["ativo"]:
-            return None
+            return {"ok": False, "code": "INVALID_CREDENTIALS", "message": "Usuário ou senha inválidos.", "status": 401}
+
+        if row["bloqueado_ate"]:
+            try:
+                lock_dt = datetime.fromisoformat(str(row["bloqueado_ate"]).replace("Z", "+00:00"))
+                if lock_dt > now:
+                    mins = max(1, int((lock_dt - now).total_seconds() // 60) + 1)
+                    return {
+                        "ok": False,
+                        "code": "ACCOUNT_LOCKED",
+                        "message": f"Conta temporariamente bloqueada. Aguarde {mins} min ou solicite desbloqueio ao Admin.",
+                        "status": 429,
+                    }
+            except ValueError:
+                pass
+
         if not verify_password(password, row["password_hash"]):
-            return None
+            next_tries = int(row["tentativas_falhas"] or 0) + 1
+            should_lock = next_tries >= 5
+            lock_until = (now + timedelta(minutes=15)).strftime("%Y-%m-%dT%H:%M:%S.000Z") if should_lock else None
+            conn.execute(
+                "UPDATE usuarios SET tentativas_falhas = ?, bloqueado_ate = ? WHERE username = ?",
+                (next_tries, lock_until, row["username"]),
+            )
+            if should_lock:
+                conn.execute(
+                    "INSERT INTO logs_auditoria (usuario, acao, detalhes, data) VALUES (?, ?, ?, ?)",
+                    (
+                        row["username"],
+                        "Conta Bloqueada (Segurança)",
+                        f"Bloqueio temporário de 15 minutos após {next_tries} falhas de login.",
+                        now.strftime("%Y-%m-%dT%H:%M:%S.000Z"),
+                    ),
+                )
+                return {
+                    "ok": False,
+                    "code": "ACCOUNT_LOCKED",
+                    "message": "Conta bloqueada por 15 minutos após 5 tentativas inválidas.",
+                    "status": 429,
+                }
+            return {"ok": False, "code": "INVALID_CREDENTIALS", "message": "Usuário ou senha inválidos.", "status": 401}
+
+        if int(row["tentativas_falhas"] or 0) > 0 or row["bloqueado_ate"]:
+            conn.execute(
+                "UPDATE usuarios SET tentativas_falhas = 0, bloqueado_ate = NULL WHERE username = ?",
+                (row["username"],),
+            )
+
         return {
-            "username": row["username"],
-            "name": row["name"],
-            "role": row["role"],
-            "matricula": row["matricula"],
-            "turno": row["turno"],
+            "ok": True,
+            "user": {
+                "username": row["username"],
+                "name": row["name"],
+                "role": row["role"],
+                "matricula": row["matricula"],
+                "turno": row["turno"],
+                "trocarSenhaProximoAcesso": bool(row["trocar_senha_proximo_acesso"]),
+            },
         }
+
+
+def authenticate_user(username: str, password: str) -> Optional[Dict[str, Any]]:
+    res = authenticate_user_detailed(username, password)
+    return res["user"] if res.get("ok") else None

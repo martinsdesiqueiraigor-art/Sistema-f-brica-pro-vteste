@@ -1,7 +1,21 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Info, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { OrdemProducao, Produto, PrioridadeOrdem, StatusOrdem, BoM, MaterialEstoque, ReservaMaterialOP } from '../../types';
-import { calcularDisponibilidadeMaterial, calcularReservasOp, fmtNum, round3 } from '../../domain';
+import { X, Plus, Info, AlertCircle, CheckCircle2, Layers, GitBranch } from 'lucide-react';
+import {
+  OrdemProducao,
+  Produto,
+  PrioridadeOrdem,
+  StatusOrdem,
+  BoM,
+  MaterialEstoque,
+  ReservaMaterialOP,
+  ModoLiberacaoMontagem,
+} from '../../types';
+import {
+  calcularDisponibilidadeMaterial,
+  calcularReservasOp,
+  explodirNecessidadesBomMultinivel,
+  fmtNum,
+} from '../../domain';
 
 interface Props {
   isOpen: boolean;
@@ -24,6 +38,7 @@ interface Props {
     observacoes?: string;
     reservasMaterial?: ReservaMaterialOP[];
     statusEstoque?: 'Liberado' | 'Pendente de Matéria-Prima';
+    modoLiberacaoMontagem?: ModoLiberacaoMontagem;
   }) => void;
   onAbrirCadastroProduto: () => void;
 }
@@ -59,6 +74,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
   const [operador, setOperador] = useState('Carlos Silva');
   const [prioridade, setPrioridade] = useState<PrioridadeOrdem>('media');
   const [observacoes, setObservacoes] = useState('');
+  const [modoLiberacao, setModoLiberacao] = useState<ModoLiberacaoMontagem>('jogo_completo');
   const [erro, setErro] = useState('');
 
   // Ao abrir ou mudar ordem para editar
@@ -72,6 +88,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       setOperador(ordemParaEditar.operador);
       setPrioridade(ordemParaEditar.prioridade || 'media');
       setObservacoes(ordemParaEditar.observacoes || '');
+      setModoLiberacao(ordemParaEditar.modoLiberacaoMontagem || 'jogo_completo');
     } else {
       // Se não estiver editando, seleciona o primeiro produto disponível
       if (produtos.length > 0 && !produtoSelecionado) {
@@ -83,6 +100,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       setStatus('producao');
       setPrioridade('media');
       setObservacoes('');
+      setModoLiberacao('jogo_completo');
     }
     setErro('');
   }, [ordemParaEditar, isOpen, produtos]);
@@ -93,14 +111,24 @@ export const ModalNovaOrdem: React.FC<Props> = ({
   const produtoObj = produtos.find((p) => p.nome === produtoSelecionado) || produtos[0];
   const prodFinal = produtoSelecionado || produtos[0]?.nome;
 
-  // BoM correspondente ao produto
-  const bomCorrespondente = boms.find(
-    (b) =>
-      (produtoObj?.id && b.produtoId === produtoObj.id) ||
-      b.nome.toLowerCase() === (prodFinal || '').toLowerCase()
-  );
+  // Explosão BoM Multinível + Reservas diretas da OP
+  const explosao = explodirNecessidadesBomMultinivel({
+    produtoId: produtoObj?.id,
+    quantidade,
+    produtos,
+    boms,
+    materiais,
+  });
 
-  // Cálculo dinâmico de insumos necessários e disponibilidade de estoque via camada de domínio
+  const bomCorrespondente =
+    explosao.bomPai ||
+    boms.find(
+      (b) =>
+        (produtoObj?.id && b.produtoId === produtoObj.id) ||
+        b.nome.toLowerCase() === (prodFinal || '').toLowerCase()
+    );
+
+  // Para edição de OP única ou criação padrão, recalcular considerando reservas anteriores
   const { reservas: reservasCalculadas, statusEstoque: statusEstoquePrevisto } =
     calcularReservasOp({
       bom: bomCorrespondente,
@@ -108,8 +136,11 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       quantidade,
       reservasAnterioresOp: ordemParaEditar?.reservasMaterial,
     });
-  const temItensBoM = reservasCalculadas.length > 0;
-  const todosAtendidos = temItensBoM && reservasCalculadas.every((r) => r.atendido);
+
+  const temItensBoM = reservasCalculadas.length > 0 || explosao.ehMultinivel;
+  const todosAtendidos = explosao.ehMultinivel
+    ? explosao.statusEstoqueGeral === 'Liberado'
+    : reservasCalculadas.length > 0 && reservasCalculadas.every((r) => r.atendido);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -140,8 +171,9 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       operador,
       prioridade,
       observacoes,
-      reservasMaterial: reservasCalculadas,
-      statusEstoque: statusEstoquePrevisto,
+      reservasMaterial: explosao.ehMultinivel && !ordemParaEditar ? explosao.reservasPai : reservasCalculadas,
+      statusEstoque: explosao.ehMultinivel && !ordemParaEditar ? explosao.statusEstoquePai : statusEstoquePrevisto,
+      modoLiberacaoMontagem: modoLiberacao,
     });
 
     onClose();
@@ -291,18 +323,22 @@ export const ModalNovaOrdem: React.FC<Props> = ({
             </div>
           </div>
 
-          {/* CONSULTA E RESERVA DE MATÉRIA-PRIMA & INSUMOS (BoM) */}
+          {/* CONSULTA E RESERVA DE MATÉRIA-PRIMA & EXPLOSÃO MULTINÍVEL (BoM) */}
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
                 <span className="text-lg">📦</span>
                 <div>
                   <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">
-                    Disponibilidade & Reserva de Matéria-Prima (BoM)
+                    {explosao.ehMultinivel
+                      ? 'Explosão BOM Multinível & OPs Filhas Automáticas'
+                      : 'Disponibilidade & Reserva de Matéria-Prima (BoM)'}
                   </h3>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">
                     {bomCorrespondente
-                      ? `Estrutura BoM ativa (${bomCorrespondente.nome}) com ${reservasCalculadas.length} insumo(s) consumidos por unidade`
+                      ? explosao.ehMultinivel
+                        ? `${bomCorrespondente.nome} · ${explosao.componentesFilhos.length} subconjunto(s) com OP Filha + ${explosao.reservasPai.length} item(ns) na montagem final`
+                        : `Estrutura BoM ativa (${bomCorrespondente.nome}) com ${reservasCalculadas.length} insumo(s) consumidos por unidade`
                       : 'Nenhuma estrutura BoM cadastrada para este produto'}
                   </p>
                 </div>
@@ -325,12 +361,84 @@ export const ModalNovaOrdem: React.FC<Props> = ({
               )}
             </div>
 
-            {temItensBoM ? (
+            {explosao.ehMultinivel && (
+              <div className="space-y-3">
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
+                    <GitBranch className="w-3.5 h-3.5 text-amber-600" />
+                    <span>
+                      {ordemParaEditar
+                        ? 'Subconjuntos vinculados a esta estrutura:'
+                        : 'Serão geradas automaticamente as seguintes OPs Filhas independentes:'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {explosao.componentesFilhos.map((comp) => (
+                      <div
+                        key={comp.produtoId}
+                        className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-[11px] space-y-1"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {comp.produtoNome}
+                          </span>
+                          <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums shrink-0">
+                            {fmtNum(comp.quantidadeTotal)} un
+                          </span>
+                        </div>
+                        <div className="flex items-center justify-between text-[10px] text-slate-500 dark:text-slate-400">
+                          <span className="font-mono tabular-nums">
+                            {fmtNum(comp.fatorPorUnidade)} un/cj · {comp.reservas.length} MP
+                          </span>
+                          <span
+                            className={`font-semibold ${
+                              comp.statusEstoque === 'Liberado'
+                                ? 'text-emerald-700 dark:text-emerald-400'
+                                : 'text-amber-700 dark:text-amber-400'
+                            }`}
+                          >
+                            {comp.statusEstoque}
+                          </span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Regra de Liberação da Montagem Final (Pai) */}
+                <div className="p-2.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                  <label
+                    htmlFor="fModoLiberacaoSelect"
+                    className="text-[11px] font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
+                  >
+                    <Layers className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Regra de Liberação da Montagem Final (OP Pai)</span>
+                  </label>
+                  <select
+                    id="fModoLiberacaoSelect"
+                    value={modoLiberacao}
+                    onChange={(e) => setModoLiberacao(e.target.value as ModoLiberacaoMontagem)}
+                    className="w-full px-3 py-1.5 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-medium text-slate-800 dark:text-slate-100 outline-hidden focus:ring-2 focus:ring-amber-500"
+                  >
+                    <option value="jogo_completo">
+                      Por Jogo Completo (Paralelo: libera montagem a cada conjunto completo pronto)
+                    </option>
+                    <option value="estrito_100">
+                      Estrito 100% (Aguarda concluir 100% de todas as OPs filhas antes de montar)
+                    </option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {reservasCalculadas.length > 0 ? (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-[11px] border-collapse">
                   <thead>
                     <tr className="text-slate-500 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-700">
-                      <th className="pb-1.5 pr-2">INSUMO / MATÉRIA-PRIMA</th>
+                      <th className="pb-1.5 pr-2">
+                        {explosao.ehMultinivel ? 'INSUMO DA MONTAGEM FINAL (PAI)' : 'INSUMO / MATÉRIA-PRIMA'}
+                      </th>
                       <th className="pb-1.5 px-2 text-center">CONSUMO/UN</th>
                       <th className="pb-1.5 px-2 text-center">DEMANDA LOTE</th>
                       <th className="pb-1.5 px-2 text-center">DISPONÍVEL REAL</th>
@@ -339,15 +447,22 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                     {reservasCalculadas.map((res, idx) => {
-                      const itemBoM = bomCorrespondente?.itens?.find(
-                        (i) => i.materialId === res.materialId && i.materialNome === res.materialNome
-                      ) || bomCorrespondente?.itens?.[idx];
+                      const itemBoM =
+                        bomCorrespondente?.itens?.find(
+                          (i) => i.materialId === res.materialId && i.materialNome === res.materialNome
+                        ) || bomCorrespondente?.itens?.[idx];
                       const mat = materiais.find((m) => m.id === res.materialId);
-                      const resDestaOp = ordemParaEditar?.reservasMaterial?.find(r => r.materialId === res.materialId)?.quantidadeReservada || 0;
-                      const { saldoFisico: fisico, saldoDisponivelReal: livreReal } = calcularDisponibilidadeMaterial(mat, resDestaOp);
+                      const resDestaOp =
+                        ordemParaEditar?.reservasMaterial?.find((r) => r.materialId === res.materialId)
+                          ?.quantidadeReservada || 0;
+                      const { saldoFisico: fisico, saldoDisponivelReal: livreReal } =
+                        calcularDisponibilidadeMaterial(mat, resDestaOp);
 
                       return (
-                        <tr key={`${res.materialId}-${idx}`} className="hover:bg-slate-100/50 dark:hover:bg-slate-700/30">
+                        <tr
+                          key={`${res.materialId}-${idx}`}
+                          className="hover:bg-slate-100/50 dark:hover:bg-slate-700/30"
+                        >
                           <td className="py-2 pr-2 font-medium text-slate-800 dark:text-slate-200">
                             {res.materialNome}
                             {res.detalheCalculo && (
@@ -355,27 +470,27 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                                 📐 {res.detalheCalculo}
                               </span>
                             )}
-                            <span className="text-[10px] text-slate-400 block font-normal">
+                            <span className="text-[10px] text-slate-400 block font-normal font-mono tabular-nums">
                               Físico: {fmtNum(fisico)} {res.unidade} | Reservado OPs: {fmtNum(mat?.reservado || 0)}
                             </span>
                           </td>
-                          <td className="py-2 px-2 text-center font-mono text-slate-600 dark:text-slate-300">
+                          <td className="py-2 px-2 text-center font-mono tabular-nums text-slate-600 dark:text-slate-300">
                             {fmtNum(itemBoM?.quantidadePorUnidade || 1)} {res.unidade}
                           </td>
-                          <td className="py-2 px-2 text-center font-mono font-bold text-amber-700 dark:text-amber-400">
+                          <td className="py-2 px-2 text-center font-mono tabular-nums font-bold text-amber-700 dark:text-amber-400">
                             {fmtNum(res.quantidadeNecessaria)} {res.unidade}
                           </td>
-                          <td className="py-2 px-2 text-center font-mono font-semibold text-slate-700 dark:text-slate-300">
+                          <td className="py-2 px-2 text-center font-mono tabular-nums font-semibold text-slate-700 dark:text-slate-300">
                             {fmtNum(livreReal)} {res.unidade}
                           </td>
                           <td className="py-2 pl-2 text-right">
                             {res.atendido ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-50 dark:bg-emerald-950/40 px-2 py-0.5 rounded font-mono tabular-nums">
                                 <CheckCircle2 className="w-3 h-3" />
                                 Reservará: {fmtNum(res.quantidadeReservada)} {res.unidade}
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded">
+                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-red-600 dark:text-red-400 bg-red-50 dark:bg-red-950/40 px-2 py-0.5 rounded font-mono tabular-nums">
                                 <AlertCircle className="w-3 h-3" />
                                 Faltam {fmtNum(res.faltante)} {res.unidade}
                               </span>
@@ -387,14 +502,16 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                   </tbody>
                 </table>
                 <p className="mt-2 text-[10px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                  <span>ℹ️ Ao confirmar a OP, o sistema reservará automaticamente estes insumos no almoxarifado para evitar conflito com outras ordens. A baixa definitiva ocorre no apontamento (Backflush).</span>
+                  <span>
+                    ℹ️ Ao confirmar, as matérias-primas de cada nível serão reservadas automaticamente no almoxarifado (Backflush na execução).
+                  </span>
                 </p>
               </div>
-            ) : (
+            ) : !explosao.ehMultinivel ? (
               <div className="py-2 text-[11px] text-slate-500 dark:text-slate-400 italic">
                 Nenhum insumo BoM cadastrado para este produto. O controle de estoque físico funcionará sem pré-reserva automática.
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* DATAS: INÍCIO E PREVISÃO DE ENTREGA */}

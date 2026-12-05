@@ -21,7 +21,14 @@ import {
   ServiceResult,
   storageRepository,
 } from '../services';
-import { OperadorMES, ParadaMaquina, StatusOrdem, UsuarioApp } from '../types';
+import {
+  DesenhoAnexo,
+  OperadorMES,
+  ParadaMaquina,
+  PrioridadeOrdem,
+  StatusOrdem,
+  UsuarioApp,
+} from '../types';
 
 export interface NotificacaoItem {
   id: number;
@@ -261,6 +268,22 @@ export const useFabricaStore = () => {
     }
   }, [addNotificacao, backendMode]);
 
+  const handleTrocarMinhaSenha = useCallback(
+    async (senhaAtual: string, novaSenha: string): Promise<boolean> => {
+      try {
+        const updatedUser = await apiClient.trocarMinhaSenha({ senhaAtual, novaSenha });
+        authSession.updateUser(updatedUser);
+        setUsuario(updatedUser);
+        addNotificacao('🔐 Senha alterada com sucesso!', 'success');
+        return true;
+      } catch (err) {
+        addNotificacao(err instanceof Error ? err.message : 'Erro ao alterar senha.', 'error');
+        return false;
+      }
+    },
+    [addNotificacao]
+  );
+
   const solicitarConfirmacao = useCallback((config: ConfirmacaoPendente) => {
     setConfirmacao(config);
   }, []);
@@ -376,15 +399,57 @@ export const useFabricaStore = () => {
   );
 
   const handleRetomarParada = useCallback(
-    (idParada: number) =>
+    (idParada: number, comentarioRetomada?: string) =>
       runMutation((state) =>
         mesService.retomarParada(state, {
           idParada,
+          comentarioRetomada,
           operadorAtivo,
           usuarioNome: usuario.name,
         })
       ),
     [operadorAtivo, runMutation, usuario.name]
+  );
+
+  const handleFecharTurno = useCallback(
+    () =>
+      runMutation((state) =>
+        mesService.fecharTurno(state, { usuarioNome: usuario.name })
+      ),
+    [runMutation, usuario.name]
+  );
+
+  const handleAprovarValidacao = useCallback(
+    (
+      idApontamento: number,
+      qtdBoas: number,
+      refugo: number,
+      motivoRefugo?: string,
+      justificativaSupervisor?: string
+    ) =>
+      runMutation((state) =>
+        mesService.aprovarValidacao(state, {
+          idApontamento,
+          qtdBoas,
+          refugo,
+          motivoRefugo,
+          justificativaSupervisor,
+          usuarioNome: usuario.name,
+        })
+      ),
+    [runMutation, usuario.name]
+  );
+
+  const handleRejeitarValidacao = useCallback(
+    (idApontamento: number, justificativaSupervisor: string) =>
+      runMutation((state) =>
+        mesService.rejeitarValidacao(state, {
+          idApontamento,
+          justificativaSupervisor,
+          usuarioNome: usuario.name,
+        })
+      ),
+    [runMutation, usuario.name]
   );
 
   const handleAlternarStatusMaquina = useCallback(
@@ -422,9 +487,14 @@ export const useFabricaStore = () => {
 
   const handleExcluirOrdem = useCallback(
     (id: string) => {
+      const filhasCount = dbRef.current.ordens.filter((o) => o.opPaiId === id).length;
+      const avisoFilhas =
+        filhasCount > 0
+          ? ` Atenção: ${filhasCount} OP(s) filha(s) vinculada(s) também serão excluídas em cascata.`
+          : '';
       solicitarConfirmacao({
         titulo: 'Excluir Ordem de Produção',
-        mensagem: `Deseja realmente excluir a ordem de produção ${id}? Todas as reservas de matéria-prima desta OP serão liberadas no estoque.`,
+        mensagem: `Deseja realmente excluir a ordem de produção ${id}? Todas as reservas de matéria-prima serão liberadas no estoque.${avisoFilhas}`,
         textoConfirmar: 'Excluir OP',
         perigoso: true,
         onConfirm: async () => {
@@ -443,6 +513,23 @@ export const useFabricaStore = () => {
         pcpService.mudarStatusOrdem(state, {
           id,
           novoStatus,
+          usuarioNome: usuario.name,
+        })
+      ),
+    [runMutation, usuario.name]
+  );
+
+  const handleReagendarOrdemAps = useCallback(
+    (
+      id: string,
+      dados: { dataInicio?: string; previsaoEntrega?: string | null; prioridade?: PrioridadeOrdem }
+    ) =>
+      runMutation((state) =>
+        pcpService.reagendarOrdemAps(state, {
+          id,
+          dataInicio: dados.dataInicio,
+          previsaoEntrega: dados.previsaoEntrega,
+          prioridade: dados.prioridade,
           usuarioNome: usuario.name,
         })
       ),
@@ -762,8 +849,70 @@ export const useFabricaStore = () => {
     });
   }, [runMutation, solicitarConfirmacao, usuario.name]);
 
+  const handleAnexarDesenho = useCallback(
+    (params: {
+      produtoId: number;
+      opId?: string | null;
+      nomeArquivo: string;
+      mimeType: DesenhoAnexo['mimeType'];
+      tamanhoBytes: number;
+      conteudoBase64: string;
+    }) =>
+      runMutation((state) =>
+        engenhariaEstoqueService.anexarDesenho(state, {
+          ...params,
+          usuarioNome: usuario.name,
+        })
+      ),
+    [runMutation, usuario.name]
+  );
+
+  const handleExcluirDesenho = useCallback(
+    (id: number) => {
+      solicitarConfirmacao({
+        titulo: 'Excluir Desenho Técnico',
+        mensagem: 'Deseja remover permanentemente este desenho anexo?',
+        textoConfirmar: 'Excluir Desenho',
+        perigoso: true,
+        onConfirm: async () => {
+          await runMutation((state) =>
+            engenhariaEstoqueService.excluirDesenho(state, {
+              id,
+              usuarioNome: usuario.name,
+            })
+          );
+        },
+      });
+    },
+    [runMutation, solicitarConfirmacao, usuario.name]
+  );
+
+  const handleSalvarParametros = useCallback(
+    (
+      fimTurno: string,
+      comentarioParadaMin: number,
+      oeeMetaPadrao?: number,
+      retencaoBackupDias?: number
+    ) =>
+      runMutation((state) =>
+        engenhariaEstoqueService.salvarParametrosSistema(state, {
+          fimTurno,
+          comentarioParadaMin,
+          oeeMetaPadrao,
+          retencaoBackupDias,
+          usuarioNome: usuario.name,
+        })
+      ),
+    [runMutation, usuario.name]
+  );
+
+  const validacaoPendenteCount = db.apontamentos.filter(
+    (a) => a.validacaoStatus === 'Pendente'
+  ).length;
+
   return {
     ...db,
+    validacaoPendenteCount,
     backendMode,
     authStatus,
     isAuthenticated,
@@ -772,6 +921,7 @@ export const useFabricaStore = () => {
     login,
     bootstrapAdmin,
     logout,
+    handleTrocarMinhaSenha,
     usuario,
     setUsuario,
     operadorAtivo,
@@ -792,12 +942,16 @@ export const useFabricaStore = () => {
     handleFecharApontamento,
     handleRegistrarParada,
     handleRetomarParada,
+    handleFecharTurno,
+    handleAprovarValidacao,
+    handleRejeitarValidacao,
     handleAlternarStatusMaquina,
     handleSalvarOrdem,
     handleAvancarEtapa,
     handleFinalizarOrdem,
     handleExcluirOrdem,
     handleMudarStatusOrdem,
+    handleReagendarOrdemAps,
     handleSalvarOS,
     handleExcluirOS,
     handleSalvarProduto,
@@ -817,6 +971,9 @@ export const useFabricaStore = () => {
     handleSalvarMaterial,
     handleMovimentarEstoque,
     handleExcluirMaterial,
+    handleAnexarDesenho,
+    handleExcluirDesenho,
+    handleSalvarParametros,
     handleLimparHistorico,
     handleBackup,
     handleRestaurarBackup,

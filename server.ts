@@ -12,7 +12,7 @@ async function startServer() {
   const PORT = Number(process.env.PORT || 3000);
   const DIST_DIR = path.resolve(process.cwd(), 'dist');
 
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '15mb' }));
 
   app.use('/api/v1', createApiRouter());
 

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Plus, GitBranch, Wrench, Clock, FileDown, Edit3, Trash2 } from 'lucide-react';
+import React, { useState } from 'react';
+import { Plus, FileDown, Edit3, Trash2, LayoutGrid, Table2 } from 'lucide-react';
 import { RoteiroProduto } from '../types';
 
 interface Props {
@@ -25,11 +25,38 @@ export const RoteiroView: React.FC<Props> = ({
   onExcluirRoteiro,
   onExportarPDF,
 }) => {
-  const totalOperacoes = roteiros.reduce(
+  const [viewMode, setViewMode] = useState<'cards' | 'tabela'>('cards');
+  const [filtroRoteiroId, setFiltroRoteiroId] = useState<string>('todos');
+
+  const roteirosFiltrados =
+    filtroRoteiroId === 'todos'
+      ? roteiros
+      : roteiros.filter((r) => String(r.id) === filtroRoteiroId);
+
+  const totalOperacoes = roteirosFiltrados.reduce(
     (acc, r) => acc + r.componentes.reduce((acc2, c) => acc2 + c.operacoes.length, 0),
     0
   );
-  const totalComponentes = roteiros.reduce((acc, r) => acc + r.componentes.length, 0);
+  const totalComponentes = roteirosFiltrados.reduce((acc, r) => acc + r.componentes.length, 0);
+
+  const linhasTabela = roteirosFiltrados.flatMap((roteiro) => {
+    let etapaSeq = 10;
+    return roteiro.componentes.flatMap((comp) =>
+      comp.operacoes.map((op) => {
+        const etapaAtual = etapaSeq;
+        etapaSeq += 10;
+        return {
+          roteiroId: roteiro.id,
+          produtoNome: roteiro.produtoNome,
+          numeroDesenho: roteiro.numeroDesenho,
+          componenteId: comp.id,
+          componenteNome: comp.nome,
+          etapa: etapaAtual,
+          operacao: op,
+        };
+      })
+    );
+  });
 
   return (
     <div className="space-y-4">
@@ -45,11 +72,38 @@ export const RoteiroView: React.FC<Props> = ({
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          <div className="flex items-center gap-1 p-1 bg-slate-200/70 dark:bg-slate-800 rounded-lg">
+            <button
+              type="button"
+              onClick={() => setViewMode('cards')}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'cards'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5" />
+              <span>Cards</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('tabela')}
+              className={`px-2.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
+                viewMode === 'tabela'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              <span>Tabela</span>
+            </button>
+          </div>
+
           <button
             id="btnRoteiroExportarPDF"
             type="button"
             onClick={onExportarPDF}
-            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5"
+            className="px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <FileDown className="w-4 h-4 text-slate-500" />
             <span>Exportar PDF</span>
@@ -58,28 +112,28 @@ export const RoteiroView: React.FC<Props> = ({
             id="btnNovoRoteiroProduto"
             type="button"
             onClick={onAbrirNovoRoteiroProduto}
-            className="px-3.5 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>📦 + Produto</span>
+            <span>+ Produto</span>
           </button>
           <button
             id="btnNovoComponenteRoteiro"
             type="button"
             onClick={() => onAbrirNovoComponente()}
-            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-md transition-all flex items-center gap-1.5"
+            className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>🔩 + Componente</span>
+            <span>+ Componente</span>
           </button>
         </div>
       </div>
 
-      {/* Resumo Geral */}
-      <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div className="flex items-center gap-4">
+      {/* Resumo Geral + Filtro por Produto / Desenho */}
+      <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-3 text-xs">
+        <div className="flex flex-wrap items-center gap-4 font-mono tabular-nums">
           <span>
-            Produtos com Roteiro: <strong>{roteiros.length}</strong>
+            Produtos: <strong>{roteirosFiltrados.length}</strong>
           </span>
           <span>•</span>
           <span>
@@ -90,27 +144,141 @@ export const RoteiroView: React.FC<Props> = ({
             Operações Padrão: <strong>{totalOperacoes}</strong>
           </span>
         </div>
-        <span className="text-slate-400">
-          💡 Os tempos definidos aqui são utilizados para calcular a ocupação de máquinas e prazos de OPs
-        </span>
+
+        <div className="flex items-center gap-2">
+          <label
+            htmlFor="filtroRoteiroProduto"
+            className="text-slate-500 dark:text-slate-400 font-semibold whitespace-nowrap"
+          >
+            Filtrar Produto / Desenho:
+          </label>
+          <select
+            id="filtroRoteiroProduto"
+            value={filtroRoteiroId}
+            onChange={(e) => setFiltroRoteiroId(e.target.value)}
+            className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500 min-w-[200px]"
+          >
+            <option value="todos">-- Todos os Produtos ({roteiros.length}) --</option>
+            {roteiros.map((r) => (
+              <option key={r.id} value={String(r.id)}>
+                {r.produtoNome}
+                {r.numeroDesenho ? ` (${r.numeroDesenho})` : ''}
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
-      {/* Lista de Roteiros por Produto */}
-      <div className="space-y-6">
-        {roteiros.length === 0 ? (
-          <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 text-sm">
-            Nenhum roteiro cadastrado.
-            <div className="mt-3">
-              <button
-                onClick={onAbrirNovoRoteiroProduto}
-                className="px-4 py-2 bg-amber-600 text-white text-xs font-bold rounded-lg"
-              >
-                Vincular Primeiro Produto
-              </button>
-            </div>
+      {/* Visão em Cards ou Tabela */}
+      {roteirosFiltrados.length === 0 ? (
+        <div className="p-12 text-center bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 text-slate-500 text-sm">
+          Nenhum roteiro cadastrado.
+          <div className="mt-3">
+            <button
+              type="button"
+              onClick={onAbrirNovoRoteiroProduto}
+              className="px-4 py-2 bg-amber-600 text-white text-xs font-bold rounded-lg cursor-pointer"
+            >
+              Vincular Primeiro Produto
+            </button>
           </div>
-        ) : (
-          roteiros.map((roteiro) => {
+        </div>
+      ) : viewMode === 'tabela' ? (
+        <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-x-auto">
+          {linhasTabela.length === 0 ? (
+            <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+              Nenhuma operação cadastrada para o filtro selecionado. Use "+ Componente" ou mude para Visão Cards para adicionar operações.
+            </div>
+          ) : (
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-slate-500 dark:text-slate-400 uppercase text-[10px]">
+                  <th className="py-3 px-4">Produto / Desenho</th>
+                  <th className="py-3 px-4">Componente</th>
+                  <th className="py-3 px-4">Etapa</th>
+                  <th className="py-3 px-4">Operação</th>
+                  <th className="py-3 px-4">Máquina Padrão</th>
+                  <th className="py-3 px-4 text-right">Tempo Ciclo</th>
+                  <th className="py-3 px-4 text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {linhasTabela.map((row) => (
+                  <tr
+                    key={`${row.roteiroId}-${row.componenteId}-${row.operacao.id}`}
+                    className="hover:bg-slate-50 dark:hover:bg-slate-800/40"
+                  >
+                    <td className="py-2.5 px-4">
+                      <div className="font-bold text-slate-800 dark:text-slate-100">
+                        {row.produtoNome}
+                      </div>
+                      {row.numeroDesenho && (
+                        <div className="text-[10px] font-mono text-slate-400">
+                          {row.numeroDesenho}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 font-semibold text-slate-700 dark:text-slate-300">
+                      {row.componenteNome}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                      {row.etapa}
+                    </td>
+                    <td className="py-2.5 px-4">
+                      <div className="font-semibold text-slate-800 dark:text-slate-100">
+                        {row.operacao.titulo}
+                      </div>
+                      {row.operacao.descricao && (
+                        <div className="text-[11px] text-slate-400">{row.operacao.descricao}</div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-4 font-mono font-medium text-slate-700 dark:text-slate-300">
+                      {row.operacao.codigoMaquinaPadrao || row.operacao.centro}
+                    </td>
+                    <td className="py-2.5 px-4 text-right font-mono font-bold tabular-nums text-amber-600 dark:text-amber-400">
+                      {row.operacao.tempo} min
+                    </td>
+                    <td className="py-2.5 px-4 text-right">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => onAbrirNovaOperacao(row.roteiroId, row.componenteId)}
+                          title="Adicionar operação neste componente"
+                          className="p-1.5 text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onEditarOperacao(row.roteiroId, row.componenteId, row.operacao.id)
+                          }
+                          title="Editar Operação"
+                          className="p-1.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded cursor-pointer"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onExcluirOperacao(row.roteiroId, row.componenteId, row.operacao.id)
+                          }
+                          title="Excluir Operação"
+                          className="p-1.5 text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 rounded cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      ) : (
+        <div className="space-y-6">
+          {roteirosFiltrados.map((roteiro) => {
             let tempoTotal = 0;
             roteiro.componentes.forEach((comp) => {
               comp.operacoes.forEach((op) => {
@@ -269,9 +437,9 @@ export const RoteiroView: React.FC<Props> = ({
                 </div>
               </div>
             );
-          })
-        )}
-      </div>
+          })}
+        </div>
+      )}
     </div>
   );
 };

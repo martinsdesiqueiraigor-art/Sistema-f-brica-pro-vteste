@@ -1,27 +1,72 @@
-import React, { useState } from 'react';
-import { Plus, Edit3, Trash2, UserCheck, AlertTriangle, CheckCircle2, QrCode } from 'lucide-react';
-import { CentroTrabalho, ParadaMaquina } from '../types';
+import React, { useMemo, useState } from 'react';
+import { Plus, Edit3, Trash2, UserCheck, AlertTriangle, CheckCircle2, QrCode, Clock } from 'lucide-react';
+import { ApontamentoMES, CentroTrabalho, OrdemProducao, ParadaMaquina, RoteiroProduto } from '../types';
+import { calcularCapacidadePecasDia } from '../domain';
 import { QrLabelsModal } from './modals/QrLabelsModal';
 
 interface Props {
   centros: CentroTrabalho[];
   paradas?: ParadaMaquina[];
+  roteiros?: RoteiroProduto[];
+  apontamentos?: ApontamentoMES[];
+  ordens?: OrdemProducao[];
   onAbrirNovoCentro: () => void;
   onEditarCentro: (centro: CentroTrabalho) => void;
   onExcluirCentro: (id: number) => void;
   onAlternarStatus?: (id: number, novoStatus: 'Ativa' | 'Parada' | 'Manutenção') => void;
+  onVerCargaMaquinas?: () => void;
+}
+
+interface OperacaoDisponivel {
+  key: string;
+  label: string;
+  tempoMinutos: number;
+  origem: 'ativa' | 'compativel' | 'geral';
 }
 
 export const WorkcentersView: React.FC<Props> = ({
   centros,
   paradas = [],
+  roteiros = [],
+  apontamentos = [],
+  ordens = [],
   onAbrirNovoCentro,
   onEditarCentro,
   onExcluirCentro,
   onAlternarStatus,
+  onVerCargaMaquinas,
 }) => {
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [operacaoSelecionada, setOperacaoSelecionada] = useState<Record<number, string>>({});
   const paradasAtivas = paradas.filter((p) => p.status === 'Ativa');
+
+  const todasOperacoes = useMemo(() => {
+    const lista: Array<{
+      key: string;
+      produtoNome: string;
+      compNome: string;
+      titulo: string;
+      codigoMaquina?: string;
+      centroNome: string;
+      tempo: number;
+    }> = [];
+    roteiros.forEach((rot) => {
+      rot.componentes.forEach((comp) => {
+        comp.operacoes.forEach((op) => {
+          lista.push({
+            key: `${rot.id}:${comp.id}:${op.id}`,
+            produtoNome: rot.produtoNome,
+            compNome: comp.nome,
+            titulo: op.titulo,
+            codigoMaquina: op.codigoMaquinaPadrao,
+            centroNome: op.centro,
+            tempo: op.tempo,
+          });
+        });
+      });
+    });
+    return lista;
+  }, [roteiros]);
 
   return (
     <div className="space-y-4">
@@ -31,11 +76,21 @@ export const WorkcentersView: React.FC<Props> = ({
             <span>🔧</span> Postos de Trabalho & Máquinas (MES)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Gestão de máquinas, códigos operacionais, capacidade diária e status de parada em tempo real
+            Disponibilidade em horas/dia e capacidade dinâmica de peças/dia calculada pelo tempo de ciclo da peça
           </p>
         </div>
 
         <div className="flex items-center gap-2 flex-wrap self-start sm:self-auto">
+          {onVerCargaMaquinas && (
+            <button
+              type="button"
+              onClick={onVerCargaMaquinas}
+              className="px-3.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer"
+            >
+              <Clock className="w-4 h-4 text-amber-500" />
+              <span>Carga & Agenda (APS)</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setQrModalOpen(true)}
@@ -61,6 +116,44 @@ export const WorkcentersView: React.FC<Props> = ({
           const paradaAtiva = paradasAtivas.find((p) => p.codigoMaquina === c.codigo);
           const isParada = Boolean(paradaAtiva) || c.status === 'parado' || c.statusOperacional === 'Parada';
           const isManutencao = c.status === 'manutencao' || c.statusOperacional === 'Manutenção';
+          const horasDia = c.capacidadeHorasDia ?? 8;
+
+          const apAtivo = apontamentos.find(
+            (a) => a.codigoMaquina === c.codigo && a.status === 'Ativo'
+          );
+          const opAtiva = apAtivo ? ordens.find((o) => o.id === apAtivo.numOp) : undefined;
+          const etapaAtiva = opAtiva?.etapas?.find((e) => e.numeroEtapa === apAtivo?.numeroEtapa);
+
+          const opcoesCentro: OperacaoDisponivel[] = [];
+          if (apAtivo && etapaAtiva) {
+            opcoesCentro.push({
+              key: `ativa:${apAtivo.id}`,
+              label: `[Em Curso · ${apAtivo.numOp}] ${opAtiva?.produto || ''} — ${etapaAtiva.descricaoEtapa} (${etapaAtiva.tempoCicloMinutos} min/pç)`,
+              tempoMinutos: etapaAtiva.tempoCicloMinutos,
+              origem: 'ativa',
+            });
+          }
+
+          const compativeis = todasOperacoes.filter(
+            (op) =>
+              op.codigoMaquina === c.codigo ||
+              (op.centroNome && c.nome.toLowerCase().includes(op.centroNome.toLowerCase()))
+          );
+          const listaBase = compativeis.length > 0 ? compativeis : todasOperacoes;
+          listaBase.forEach((op) => {
+            opcoesCentro.push({
+              key: op.key,
+              label: `${op.produtoNome} · ${op.titulo} (${op.tempo} min/pç)`,
+              tempoMinutos: op.tempo,
+              origem: compativeis.length > 0 ? 'compativel' : 'geral',
+            });
+          });
+
+          const keySelecionada = operacaoSelecionada[c.id] || opcoesCentro[0]?.key || '';
+          const opEscolhida = opcoesCentro.find((o) => o.key === keySelecionada) || opcoesCentro[0];
+          const pecasDiaCalculadas = opEscolhida
+            ? calcularCapacidadePecasDia(horasDia, c.eficiencia, opEscolhida.tempoMinutos)
+            : c.capacidade;
 
           return (
             <div
@@ -75,24 +168,26 @@ export const WorkcentersView: React.FC<Props> = ({
             >
               <div>
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
                       {c.codigo || `M-${c.id}`}
                     </span>
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{c.nome}</h3>
+                    <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 truncate" title={c.nome}>
+                      {c.nome}
+                    </h3>
                   </div>
 
                   {isParada ? (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 flex items-center gap-1">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300 flex items-center gap-1 shrink-0">
                       <AlertTriangle className="w-3 h-3" />
                       <span>PARADA</span>
                     </span>
                   ) : isManutencao ? (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0">
                       MANUTENÇÃO
                     </span>
                   ) : (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1">
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300 flex items-center gap-1 shrink-0">
                       <CheckCircle2 className="w-3 h-3" />
                       <span>ATIVA</span>
                     </span>
@@ -107,13 +202,62 @@ export const WorkcentersView: React.FC<Props> = ({
 
                 <div className="grid grid-cols-2 gap-2 text-xs pt-3">
                   <div className="p-2 rounded bg-slate-50 dark:bg-slate-800/60">
-                    <span className="text-[10px] uppercase text-slate-400 font-semibold block">Capacidade</span>
-                    <strong className="text-slate-800 dark:text-slate-200">{c.capacidade} peças/dia</strong>
+                    <span className="text-[10px] uppercase text-slate-400 font-semibold block">Disponibilidade</span>
+                    <strong className="text-slate-800 dark:text-slate-200 font-mono tabular-nums flex items-center gap-1">
+                      <Clock className="w-3 h-3 text-amber-500" />
+                      {horasDia} h/dia
+                    </strong>
                   </div>
                   <div className="p-2 rounded bg-slate-50 dark:bg-slate-800/60">
                     <span className="text-[10px] uppercase text-slate-400 font-semibold block">Eficiência OEE</span>
-                    <strong className="text-emerald-600 dark:text-emerald-400">{c.eficiencia}%</strong>
+                    <strong className="text-emerald-600 dark:text-emerald-400 font-mono tabular-nums">{c.eficiencia}%</strong>
                   </div>
+
+                  {/* Simulador dinâmico de capacidade baseado no tempo de processo da peça */}
+                  <div className="col-span-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200/70 dark:border-slate-700/70 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-[10px] uppercase text-slate-500 dark:text-slate-400 font-bold">
+                        Peça / Operação em Análise
+                      </label>
+                      {apAtivo && (
+                        <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                          ● Usinando {apAtivo.numOp}
+                        </span>
+                      )}
+                    </div>
+
+                    {opcoesCentro.length > 0 ? (
+                      <select
+                        value={keySelecionada}
+                        onChange={(e) =>
+                          setOperacaoSelecionada((prev) => ({ ...prev, [c.id]: e.target.value }))
+                        }
+                        className="w-full px-2 py-1.5 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-[11px] font-medium text-slate-800 dark:text-slate-100"
+                      >
+                        {opcoesCentro.map((op) => (
+                          <option key={op.key} value={op.key}>
+                            {op.label}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <div className="text-[11px] text-slate-400 italic">
+                        Nenhuma operação de roteiro vinculada ainda.
+                      </div>
+                    )}
+
+                    <div className="flex items-baseline justify-between pt-0.5">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        {opEscolhida
+                          ? `${opEscolhida.tempoMinutos} min/pç · ${horasDia}h × ${c.eficiencia}%`
+                          : 'Referência padrão'}
+                      </span>
+                      <strong className="text-sm font-extrabold font-mono tabular-nums text-amber-700 dark:text-amber-400">
+                        {pecasDiaCalculadas} pç/dia
+                      </strong>
+                    </div>
+                  </div>
+
                   <div className="col-span-2 p-2 rounded bg-slate-50 dark:bg-slate-800/60 flex items-center gap-2">
                     <UserCheck className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                     <div className="truncate">

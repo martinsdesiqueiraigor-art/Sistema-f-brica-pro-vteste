@@ -24,17 +24,206 @@ export interface LimiteMaximoApontamentoResult {
   etapaAnteriorNumero: number | null;
 }
 
+export interface DetalheFilhaLiberacao {
+  opId: string;
+  produto: string;
+  metaTotal: number;
+  fatorPorUnidade: number;
+  boasFinalizadas: number;
+  jogosPossiveis: number;
+  status: StatusOrdem;
+}
+
+export interface LiberacaoMontagemResult {
+  ehMontagemPai: boolean;
+  modo: 'jogo_completo' | 'estrito_100';
+  liberada: boolean;
+  qtdJogosLiberados: number;
+  totalFilhas: number;
+  filhasConcluidas: number;
+  motivoBloqueio: string | null;
+  detalhesFilhas: DetalheFilhaLiberacao[];
+}
+
+export interface ResumoEtapaComPecas {
+  id: number;
+  numeroEtapa: number;
+  descricaoEtapa: string;
+  codigoMaquinaPadrao: string;
+  tempoCicloMinutos: number;
+  meta: number;
+  boas: number;
+  refugo: number;
+  processadas: number;
+  saldo: number;
+  statusExecucao: 'Pendente' | 'Em Execução' | 'Concluída';
+  emExecucao: boolean;
+  operadorAtivo?: string;
+}
+
+export const getResumoEtapasComPecas = (
+  op: OrdemProducao,
+  apontamentos: ApontamentoMES[]
+): ResumoEtapaComPecas[] => {
+  const etapas = op.etapas || [];
+  return etapas.map((et) => {
+    const apsEtapa = apontamentos.filter(
+      (a) => a.numOp === op.id && a.numeroEtapa === et.numeroEtapa
+    );
+    const concluidos = apsEtapa.filter(
+      (a) => a.status === 'Concluido' && a.validacaoStatus !== 'Rejeitado'
+    );
+    const ativo = apsEtapa.find((a) => a.status === 'Ativo');
+
+    const boas = concluidos.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+    const refugo = concluidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
+    const processadas = boas + refugo;
+
+    return {
+      id: et.id,
+      numeroEtapa: et.numeroEtapa,
+      descricaoEtapa: et.descricaoEtapa,
+      codigoMaquinaPadrao: et.codigoMaquinaPadrao,
+      tempoCicloMinutos: et.tempoCicloMinutos,
+      meta: op.quantidade,
+      boas,
+      refugo,
+      processadas,
+      saldo: et.saldoResidual,
+      statusExecucao: et.statusExecucao,
+      emExecucao: Boolean(ativo) || et.statusExecucao === 'Em Execução',
+      operadorAtivo: ativo?.operadorNome,
+    };
+  });
+};
+
+export const getLiberacaoMontagemStatus = (
+  opPai: OrdemProducao,
+  ordens: OrdemProducao[],
+  apontamentos: ApontamentoMES[]
+): LiberacaoMontagemResult => {
+  const modo = opPai.modoLiberacaoMontagem || 'jogo_completo';
+  const filhas = ordens.filter((o) => o.opPaiId === opPai.id);
+
+  if (opPai.tipoOp !== 'pai_montagem' || filhas.length === 0) {
+    return {
+      ehMontagemPai: false,
+      modo,
+      liberada: true,
+      qtdJogosLiberados: opPai.quantidade,
+      totalFilhas: 0,
+      filhasConcluidas: 0,
+      motivoBloqueio: null,
+      detalhesFilhas: [],
+    };
+  }
+
+  const detalhesFilhas: DetalheFilhaLiberacao[] = filhas.map((f) => {
+    const fator = Math.max(0.0001, f.quantidade / Math.max(1, opPai.quantidade));
+    const etapasFilha = f.etapas || [];
+    const ultimaEtapa = etapasFilha.length > 0 ? etapasFilha[etapasFilha.length - 1] : null;
+    let boasFinalizadas = ultimaEtapa
+      ? apontamentos
+          .filter(
+            (a) =>
+              a.numOp === f.id &&
+              a.numeroEtapa === ultimaEtapa.numeroEtapa &&
+              a.status === 'Concluido' &&
+              a.validacaoStatus !== 'Rejeitado'
+          )
+          .reduce((acc, a) => acc + (a.qtdBoas || 0), 0)
+      : 0;
+
+    if (boasFinalizadas === 0 && f.status === 'concluido') {
+      boasFinalizadas = f.quantidade;
+    }
+
+    const jogosPossiveis = Math.floor(boasFinalizadas / fator);
+    return {
+      opId: f.id,
+      produto: f.produto,
+      metaTotal: f.quantidade,
+      fatorPorUnidade: Number(fator.toFixed(4)),
+      boasFinalizadas,
+      jogosPossiveis,
+      status: f.status,
+    };
+  });
+
+  const filhasConcluidas = filhas.filter((f) => f.status === 'concluido').length;
+  const todasConcluidas = filhasConcluidas === filhas.length;
+  const jogosMinimosFilhas = Math.min(
+    opPai.quantidade,
+    ...detalhesFilhas.map((d) => d.jogosPossiveis)
+  );
+
+  if (modo === 'estrito_100') {
+    const liberada = todasConcluidas;
+    return {
+      ehMontagemPai: true,
+      modo,
+      liberada,
+      qtdJogosLiberados: liberada ? opPai.quantidade : 0,
+      totalFilhas: filhas.length,
+      filhasConcluidas,
+      motivoBloqueio: liberada
+        ? null
+        : `Montagem Final bloqueada (Modo Estrito 100%): ${filhasConcluidas}/${filhas.length} OPs filhas concluídas.`,
+      detalhesFilhas,
+    };
+  }
+
+  // Modo 'jogo_completo'
+  const liberada = jogosMinimosFilhas > 0;
+  const gargalo = detalhesFilhas
+    .filter((d) => d.jogosPossiveis === 0)
+    .map((d) => `${d.opId} (${d.produto})`)
+    .slice(0, 3)
+    .join(', ');
+
+  return {
+    ehMontagemPai: true,
+    modo,
+    liberada,
+    qtdJogosLiberados: jogosMinimosFilhas,
+    totalFilhas: filhas.length,
+    filhasConcluidas,
+    motivoBloqueio: liberada
+      ? null
+      : `Aguardando 1º jogo completo das OPs filhas para liberar montagem (${gargalo || 'componentes em fabricação'}).`,
+    detalhesFilhas,
+  };
+};
+
 export const getEtapaBloqueioStatus = (
   op: OrdemProducao,
   et: EtapaExecucaoOP,
-  apontamentos: ApontamentoMES[]
+  apontamentos: ApontamentoMES[],
+  ordens: OrdemProducao[] = []
 ): BloqueioEtapaResult => {
+  if (op.tipoOp === 'pai_montagem' && ordens.length > 0) {
+    const lib = getLiberacaoMontagemStatus(op, ordens, apontamentos);
+    if (lib.ehMontagemPai && !lib.liberada) {
+      return {
+        bloqueada: true,
+        motivo: lib.motivoBloqueio,
+        pecasLiberadas: 0,
+        etapaAnteriorNumero: null,
+        etapaAnteriorStatus: null,
+      };
+    }
+  }
+
   const idx = op.etapas?.findIndex((e) => e.numeroEtapa === et.numeroEtapa) ?? -1;
   if (idx <= 0) {
+    const tetoFilhas =
+      op.tipoOp === 'pai_montagem' && ordens.length > 0
+        ? getLiberacaoMontagemStatus(op, ordens, apontamentos).qtdJogosLiberados
+        : op.quantidade;
     return {
       bloqueada: false,
       motivo: null,
-      pecasLiberadas: op.quantidade,
+      pecasLiberadas: tetoFilhas,
       etapaAnteriorNumero: null,
       etapaAnteriorStatus: null,
     };
@@ -56,7 +245,8 @@ export const getEtapaBloqueioStatus = (
       (a) =>
         a.numOp === op.id &&
         a.numeroEtapa === etapaAnterior.numeroEtapa &&
-        a.status === 'Concluido'
+        a.status === 'Concluido' &&
+        a.validacaoStatus !== 'Rejeitado'
     )
     .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
 
@@ -77,19 +267,42 @@ export const getLimiteMaximoApontamento = (
   const op = ordens.find((o) => o.id === ap.numOp);
   const idx = op?.etapas?.findIndex((e) => e.numeroEtapa === ap.numeroEtapa) ?? -1;
 
+  const jaConcluido = apontamentos
+    .filter(
+      (a) =>
+        a.numOp === ap.numOp &&
+        a.numeroEtapa === ap.numeroEtapa &&
+        a.status === 'Concluido' &&
+        a.validacaoStatus !== 'Rejeitado' &&
+        a.id !== ap.id
+    )
+    .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+
+  const liberacaoPai =
+    op && op.tipoOp === 'pai_montagem'
+      ? getLiberacaoMontagemStatus(op, ordens, apontamentos)
+      : null;
+
+  const aplicarTetoPai = (maxBase: number, origemBase: string) => {
+    if (!liberacaoPai || !liberacaoPai.ehMontagemPai) {
+      return { maximo: maxBase, origem: origemBase };
+    }
+    const saldoPelosFilhos = Math.max(0, liberacaoPai.qtdJogosLiberados - jaConcluido);
+    if (saldoPelosFilhos < maxBase) {
+      return {
+        maximo: saldoPelosFilhos,
+        origem: `Jogos completos concluídos nas OPs filhas (${liberacaoPai.qtdJogosLiberados} cj)`,
+      };
+    }
+    return { maximo: maxBase, origem: origemBase };
+  };
+
   if (idx <= 0) {
-    const jaConcluido = apontamentos
-      .filter(
-        (a) =>
-          a.numOp === ap.numOp &&
-          a.numeroEtapa === ap.numeroEtapa &&
-          a.status === 'Concluido' &&
-          a.id !== ap.id
-      )
-      .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+    const maxBase = Math.max(0, (op?.quantidade || 0) - jaConcluido);
+    const { maximo, origem } = aplicarTetoPai(maxBase, `Meta da OP (${op?.quantidade || 0} peças)`);
     return {
-      maximo: Math.max(0, (op?.quantidade || 0) - jaConcluido),
-      origem: `Meta da OP (${op?.quantidade || 0} peças)`,
+      maximo,
+      origem,
       etapaAnteriorNumero: null,
     };
   }
@@ -100,31 +313,26 @@ export const getLimiteMaximoApontamento = (
       (a) =>
         a.numOp === ap.numOp &&
         a.numeroEtapa === etapaAnterior.numeroEtapa &&
-        a.status === 'Concluido'
+        a.status === 'Concluido' &&
+        a.validacaoStatus !== 'Rejeitado'
     )
     .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
 
-  const jaConcluido = apontamentos
-    .filter(
-      (a) =>
-        a.numOp === ap.numOp &&
-        a.numeroEtapa === ap.numeroEtapa &&
-        a.status === 'Concluido' &&
-        a.id !== ap.id
-    )
-    .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
-
-  const limiteMaximo =
+  const maxBase =
     etapaAnterior.statusExecucao === 'Concluída' || boasAnterior > 0
       ? Math.max(0, boasAnterior - jaConcluido)
       : Math.max(0, (op?.quantidade || 0) - jaConcluido);
 
+  const origemBase =
+    boasAnterior > 0
+      ? `Peças Boas Aprovadas na Etapa ${etapaAnterior.numeroEtapa} (${boasAnterior} peças)`
+      : `Lote da OP em Fluxo Contínuo (${op?.quantidade || 0} peças)`;
+
+  const { maximo, origem } = aplicarTetoPai(maxBase, origemBase);
+
   return {
-    maximo: limiteMaximo,
-    origem:
-      boasAnterior > 0
-        ? `Peças Boas Aprovadas na Etapa ${etapaAnterior.numeroEtapa} (${boasAnterior} peças)`
-        : `Lote da OP em Fluxo Contínuo (${op?.quantidade || 0} peças)`,
+    maximo,
+    origem,
     etapaAnteriorNumero: etapaAnterior.numeroEtapa,
   };
 };
@@ -206,6 +414,35 @@ export const validarInicioProducao = ({
     };
   }
 
+  if (op.tipoOp === 'pai_montagem') {
+    const liberacao = getLiberacaoMontagemStatus(op, ordens, apontamentos);
+    if (liberacao.ehMontagemPai) {
+      if (!liberacao.liberada) {
+        return {
+          ok: false,
+          mensagem: `⛔ ${liberacao.motivoBloqueio}`,
+        };
+      }
+      if (liberacao.modo === 'jogo_completo') {
+        const jaApontadoEtapa = apontamentos
+          .filter(
+            (a) =>
+              a.numOp === op.id &&
+              a.numeroEtapa === numeroEtapa &&
+              a.status === 'Concluido' &&
+              a.validacaoStatus !== 'Rejeitado'
+          )
+          .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+        if (liberacao.qtdJogosLiberados <= jaApontadoEtapa) {
+          return {
+            ok: false,
+            mensagem: `⛔ Montagem bloqueada: você já apontou ${jaApontadoEtapa} cj nesta etapa e há ${liberacao.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
+          };
+        }
+      }
+    }
+  }
+
   if (etapaIndex > 0) {
     const etapaAnterior = etapas[etapaIndex - 1];
     if (etapaAnterior.statusExecucao === 'Pendente') {
@@ -274,12 +511,22 @@ export const validarFechamentoApontamento = ({
     return { ok: false, nivel: 'error', mensagem: 'Ordem de Produção não encontrada.' };
   }
 
+  if (op.tipoOp === 'pai_montagem') {
+    const liberacao = getLiberacaoMontagemStatus(op, ordens, apontamentos);
+    if (liberacao.ehMontagemPai && !liberacao.liberada) {
+      return {
+        ok: false,
+        nivel: 'error',
+        mensagem: `⛔ ${liberacao.motivoBloqueio}`,
+      };
+    }
+  }
+
   const etapas = op.etapas || [];
   const etapaIndex = etapas.findIndex((e) => e.numeroEtapa === apontamento.numeroEtapa);
   const etapaAtual = etapaIndex !== -1 ? etapas[etapaIndex] : null;
 
   if (etapaIndex > 0) {
-    const etapaAnterior = etapas[etapaIndex - 1];
     const limite = getLimiteMaximoApontamento(apontamento, ordens, apontamentos);
     const totalApontandoAgora = qtdBoas + refugo;
 
@@ -287,7 +534,7 @@ export const validarFechamentoApontamento = ({
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) excede o saldo disponível (${limite.maximo} peças) da Etapa ${etapaAnterior.numeroEtapa}. Nenhuma etapa pode apontar quantidade superior à executada na etapa anterior!`,
+        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
       };
     }
   } else if (etapaAtual) {
@@ -298,7 +545,7 @@ export const validarFechamentoApontamento = ({
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) ultrapassa o saldo restante da OP (${limite.maximo} peças restantes de ${op.quantidade}).`,
+        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) ultrapassa o limite disponível (${limite.maximo} peças - ${limite.origem}).`,
       };
     }
   }
@@ -423,7 +670,8 @@ export const recalcularOpAoEditarLote = ({
           (a) =>
             a.numOp === ordem.id &&
             a.numeroEtapa === et.numeroEtapa &&
-            a.status === 'Concluido'
+            a.status === 'Concluido' &&
+            a.validacaoStatus !== 'Rejeitado'
         )
         .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
 
@@ -464,7 +712,8 @@ export const recalcularOpAoEditarLote = ({
         (a) =>
           a.numOp === ordem.id &&
           a.numeroEtapa === etapaFinal.numeroEtapa &&
-          a.status === 'Concluido'
+          a.status === 'Concluido' &&
+          a.validacaoStatus !== 'Rejeitado'
       )
       .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
 
@@ -511,4 +760,21 @@ export const recalcularOpAoEditarLote = ({
     houveReabertura,
     progressoFinal: novoProgresso,
   };
+};
+
+export const calcularDuracaoMinutos = (
+  inicioIso: string,
+  fimMs: number = Date.now()
+): number => {
+  const inicioMs = Date.parse(inicioIso);
+  if (Number.isNaN(inicioMs)) return 0;
+  return Math.max(0, Math.floor((fimMs - inicioMs) / 60000));
+};
+
+export const exigeComentarioRetomada = (
+  parada: Pick<ParadaMaquina, 'dataHoraInicio'>,
+  minMinutos: number = 15,
+  agoraMs: number = Date.now()
+): boolean => {
+  return calcularDuracaoMinutos(parada.dataHoraInicio, agoraMs) >= Math.max(1, minMinutos);
 };

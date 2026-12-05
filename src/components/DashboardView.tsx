@@ -23,6 +23,7 @@ import {
   MaterialEstoque,
   ApontamentoMES,
   ParadaMaquina,
+  ParametrosSistema,
 } from '../types';
 import { calcularOeeGlobal, calcularRitmoProducaoDiaria } from '../domain';
 
@@ -33,6 +34,7 @@ interface Props {
   auditLog: LogAuditoria[];
   apontamentos?: ApontamentoMES[];
   paradas?: ParadaMaquina[];
+  parametrosSistema?: ParametrosSistema;
   onAbrirNovaOrdem: () => void;
   onExportarPDF: () => void;
   onAtualizar: () => void;
@@ -46,11 +48,13 @@ export const DashboardView: React.FC<Props> = ({
   auditLog,
   apontamentos = [],
   paradas = [],
+  parametrosSistema,
   onAbrirNovaOrdem,
   onExportarPDF,
   onAtualizar,
   onNavegar,
 }) => {
+  const metaOeePadrao = parametrosSistema?.oeeMetaPadrao ?? 85;
   const emAndamento = ordens.filter((o) => o.status === 'producao' || o.status === 'teste').length;
   const concluidas = ordens.filter((o) => o.status === 'concluido').length;
   const planejadas = ordens.filter((o) => o.status === 'planejado').length;
@@ -191,12 +195,27 @@ export const DashboardView: React.FC<Props> = ({
             <span className="text-xs font-semibold">OEE Global (MES)</span>
             <Flame className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-extrabold text-slate-900 dark:text-white mt-1.5 flex items-baseline gap-2">
+          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5 flex items-baseline gap-2">
             <span>{oeeGeral}%</span>
-            <span className="text-[11px] font-semibold text-emerald-600">Meta: 85%</span>
+            <span
+              className={`text-[11px] font-semibold ${
+                oeeGeral >= metaOeePadrao ? 'text-emerald-600' : 'text-amber-600'
+              }`}
+            >
+              Meta: {metaOeePadrao}%
+            </span>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-            Disp: {taxaDisponibilidade}% • Perf: {taxaPerformance}% • Qual: {taxaQualidade}%
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between gap-1">
+            <span>
+              D: {taxaDisponibilidade}% • P: {taxaPerformance}% • Q: {taxaQualidade}%
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavegar('relatorios')}
+              className="text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer shrink-0"
+            >
+              Relatórios →
+            </button>
           </div>
         </div>
 
@@ -225,12 +244,19 @@ export const DashboardView: React.FC<Props> = ({
             {centrosAtivos} / {centros.length}{' '}
             <span className="text-xs font-normal text-slate-400">ativos</span>
           </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between gap-1">
             {centrosParados > 0 ? (
               <span className="text-red-500 font-bold">⚠️ {centrosParados} posto(s) parado(s)</span>
             ) : (
               <span className="text-emerald-500">✅ Todos postos disponíveis</span>
             )}
+            <button
+              type="button"
+              onClick={() => onNavegar('carga-maquinas')}
+              className="text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer shrink-0"
+            >
+              Carga APS →
+            </button>
           </div>
         </div>
 

@@ -1,6 +1,6 @@
 # 04. Modelo de Dados — Estado Atual (`SQLite` + `src/types.ts`) & Evoluções
 
-Este documento consolida o schema relacional já implementado em `backend/schema.sql` / `src/types.ts` (Fases 1–3) e mapeia as extensões de tabelas e colunas aprovadas para as **Fases 4 a 8**.
+Este documento consolida o schema relacional já implementado em `backend/schema.sql`, `server/sqliteDb.ts` e `src/types.ts` (Fases 1–6) e mapeia as extensões previstas para as **Fases 7 e 8**.
 
 ---
 
@@ -68,9 +68,9 @@ backups_historico (registro de snapshots .db automáticos e manuais)
 
 ---
 
-## 3. Extensões de Schema Planejadas (Fases 4 a 8)
+## 3. Extensões de Schema Implementadas (Fases 4–6) e Planejadas (Fases 7–8)
 
-### 3.1 Fase 4 — BOM Multinível, OPs Dependentes & Capacidade em Horas/Dia
+### 3.1 Fase 4 — BOM Multinível, OPs Dependentes & Capacidade em Horas/Dia (✅ Implementada)
 - **`produtos`**:
   - `tipo_item TEXT NOT NULL DEFAULT 'acabado'` (`'materia_prima' | 'insumo' | 'semiacabado' | 'acabado'`).
 - **`bom_itens`**:
@@ -82,22 +82,24 @@ backups_historico (registro de snapshots .db automáticos e manuais)
 - **`centros_trabalho`**:
   - `capacidade_horas_dia REAL NOT NULL DEFAULT 8.0` (substitui semanticamente a capacidade fixa em peças/dia para cálculo dinâmico e APS).
 
-### 3.2 Fase 5 — Desenhos Técnicos & Governança de Turno / Validação
-- **Nova tabela `desenhos_anexos`**:
+### 3.2 Fase 5 — Desenhos Técnicos & Governança de Turno / Validação (✅ Implementada)
+- **`desenhos_anexos` (`DesenhoAnexo`)**:
   - `id`, `produto_id`, `op_id` (opcional), `nome_arquivo`, `mime_type` (`application/pdf | image/png | image/jpeg`), `caminho_relativo`, `tamanho_bytes`, `enviado_por`, `criado_em`.
 - **`apontamentos_mes`**:
   - `validacao_status TEXT NOT NULL DEFAULT 'Aprovado'` (`'Aprovado' | 'Pendente' | 'Rejeitado'`);
   - `fechado_automaticamente INTEGER NOT NULL DEFAULT 0`;
   - `validado_por TEXT`, `validado_em TEXT`, `justificativa_supervisor TEXT`.
 - **`paradas_maquina`**:
-  - `comentario_retomada TEXT` (obrigatório quando duração $\ge$ parâmetro configurado).
+  - `comentario_retomada TEXT` (obrigatório quando duração $\ge$ parâmetro `comentario_parada_min`).
+- **`parametros_sistema` (`ParametrosSistema`)**:
+  - `chave TEXT PRIMARY KEY`, `valor TEXT NOT NULL`, `atualizado_por TEXT`, `atualizado_em TEXT` (chaves iniciais ativas: `fim_turno`, `comentario_parada_min`).
 
-### 3.3 Fase 6 — Parâmetros, Segurança de Conta & Saúde / Backups
-- **Nova tabela `parametros_sistema`**:
-  - `chave TEXT PRIMARY KEY`, `valor TEXT NOT NULL`, `atualizado_por TEXT`, `atualizado_em TEXT` (chaves: `fim_turno`, `comentario_parada_min`, `oee_meta_padrao`, `retencao_backup_dias`).
+### 3.3 Fase 6 — Parâmetros, Segurança de Conta & Saúde / Backups (✅ Implementada)
+- **`parametros_sistema` (`ParametrosSistema`)**:
+  - `oee_meta_padrao` (padrão `85`) e `retencao_backup_dias` (padrão `30`) somadas a `fim_turno` e `comentario_parada_min`.
 - **`usuarios`**:
   - `trocar_senha_proximo_acesso INTEGER NOT NULL DEFAULT 0`, `tentativas_falhas INTEGER NOT NULL DEFAULT 0`, `bloqueado_ate TEXT`.
-- **Nova tabela `backups_historico`**:
+- **`backups_historico` (`BackupHistoricoItem`)**:
   - `id`, `arquivo_nome`, `tamanho_bytes`, `tipo` (`'automatico' | 'manual'`), `criado_por`, `criado_em`.
 
 ### 3.4 Fases 7 & 8 — APS & Custos Reais

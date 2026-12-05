@@ -1,4 +1,15 @@
-import { UsuarioApp } from '../types';
+import {
+  ApsCargaMaquinasResultado,
+  HistoricoApontamentosPage,
+  ModoAps,
+  PrioridadeOrdem,
+  RelatorioAgingOpItem,
+  RelatorioOeeMaquinaItem,
+  RelatorioParetoParadaItem,
+  RelatorioProdutividadeOperadorItem,
+  SaudeSistemaInfo,
+  UsuarioApp,
+} from '../types';
 import { authSession } from './authSession';
 import { FabricaDatabaseState, ServiceNotification, ServiceResult } from './types';
 
@@ -10,6 +21,9 @@ export interface AuthStatusResponse {
 
 export interface UsuarioSistemaDTO extends UsuarioApp {
   ativo: boolean;
+  trocarSenhaProximoAcesso?: boolean;
+  tentativasFalhas?: number;
+  bloqueadoAte?: string | null;
 }
 
 interface ApiErrorPayload {
@@ -165,7 +179,7 @@ export const apiClient = {
 
   async mutate(
     path: string,
-    method: 'POST' | 'PATCH' | 'DELETE',
+    method: 'POST' | 'PATCH' | 'PUT' | 'DELETE',
     currentState: FabricaDatabaseState,
     body?: unknown
   ): Promise<ServiceResult> {
@@ -200,6 +214,34 @@ export const apiClient = {
       ok: true,
       data: res.data.data,
       notifications: res.data.notifications || [],
+    };
+  },
+
+  async fetchDesenhoBlobUrl(id: number): Promise<{ url: string; mimeType: string }> {
+    const headers = new Headers();
+    const token = authSession.getToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    const res = await fetch(`/api/v1/desenhos/${id}/arquivo`, {
+      method: 'GET',
+      headers,
+    });
+    if (res.status === 401) {
+      authSession.clear();
+      throw new Error('Sessão expirada. Faça login novamente para visualizar o desenho.');
+    }
+    if (!res.ok) {
+      const errBody = await parseJsonSafe<ApiErrorPayload>(res);
+      throw new Error(
+        errBody?.error?.message || `Erro ao carregar arquivo do desenho (${res.status}).`
+      );
+    }
+    const blob = await res.blob();
+    const mimeType = res.headers.get('Content-Type') || blob.type || 'application/octet-stream';
+    return {
+      url: URL.createObjectURL(blob),
+      mimeType,
     };
   },
 
@@ -247,6 +289,268 @@ export const apiClient = {
     if (!res.ok) {
       throw new Error(res.errorMessage || 'Erro ao atualizar usuário.');
     }
+  },
+
+  async trocarMinhaSenha(payload: {
+    senhaAtual: string;
+    novaSenha: string;
+  }): Promise<UsuarioApp> {
+    const res = await rawRequest<{ ok: boolean; user: UsuarioApp }>(
+      '/auth/trocar-senha',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      true
+    );
+    if (!res.ok || !res.data?.user) {
+      throw new Error(res.errorMessage || 'Erro ao alterar senha.');
+    }
+    return res.data.user;
+  },
+
+  async resetSenhaUsuario(
+    username: string,
+    payload: { novaSenha: string; trocarNoProximoAcesso?: boolean }
+  ): Promise<void> {
+    const res = await rawRequest<{ ok: boolean }>(
+      `/usuarios/${encodeURIComponent(username)}/reset-senha`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      },
+      true
+    );
+    if (!res.ok) {
+      throw new Error(res.errorMessage || 'Erro ao redefinir senha do usuário.');
+    }
+  },
+
+  async desbloquearUsuario(username: string): Promise<void> {
+    const res = await rawRequest<{ ok: boolean }>(
+      `/usuarios/${encodeURIComponent(username)}/desbloquear`,
+      {
+        method: 'POST',
+      },
+      true
+    );
+    if (!res.ok) {
+      throw new Error(res.errorMessage || 'Erro ao desbloquear conta.');
+    }
+  },
+
+  async fetchHistoricoApontamentos(params: {
+    busca?: string;
+    operador?: string;
+    maquina?: string;
+    status?: string;
+    dataInicio?: string;
+    dataFim?: string;
+    page?: number;
+    pageSize?: number;
+  }): Promise<HistoricoApontamentosPage> {
+    const qs = new URLSearchParams();
+    if (params.busca) qs.set('busca', params.busca);
+    if (params.operador) qs.set('operador', params.operador);
+    if (params.maquina) qs.set('maquina', params.maquina);
+    if (params.status) qs.set('status', params.status);
+    if (params.dataInicio) qs.set('dataInicio', params.dataInicio);
+    if (params.dataFim) qs.set('dataFim', params.dataFim);
+    if (params.page) qs.set('page', String(params.page));
+    if (params.pageSize) qs.set('pageSize', String(params.pageSize));
+    const qStr = qs.toString();
+    const res = await rawRequest<HistoricoApontamentosPage>(
+      `/apontamentos/historico${qStr ? `?${qStr}` : ''}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao consultar histórico global.');
+    }
+    return res.data;
+  },
+
+  async fetchRelatorioOee(params?: {
+    maquina?: string;
+    dataInicio?: string;
+    dataFim?: string;
+  }): Promise<RelatorioOeeMaquinaItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.maquina) qs.set('maquina', params.maquina);
+    if (params?.dataInicio) qs.set('dataInicio', params.dataInicio);
+    if (params?.dataFim) qs.set('dataFim', params.dataFim);
+    const qStr = qs.toString();
+    const res = await rawRequest<{ items: RelatorioOeeMaquinaItem[] }>(
+      `/relatorios/oee-maquinas${qStr ? `?${qStr}` : ''}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao gerar relatório OEE.');
+    }
+    return res.data.items;
+  },
+
+  async fetchRelatorioPareto(params?: {
+    maquina?: string;
+    dataInicio?: string;
+    dataFim?: string;
+  }): Promise<RelatorioParetoParadaItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.maquina) qs.set('maquina', params.maquina);
+    if (params?.dataInicio) qs.set('dataInicio', params.dataInicio);
+    if (params?.dataFim) qs.set('dataFim', params.dataFim);
+    const qStr = qs.toString();
+    const res = await rawRequest<{ items: RelatorioParetoParadaItem[] }>(
+      `/relatorios/pareto-paradas${qStr ? `?${qStr}` : ''}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao gerar Pareto de paradas.');
+    }
+    return res.data.items;
+  },
+
+  async fetchRelatorioAging(apenasAbertas?: boolean): Promise<RelatorioAgingOpItem[]> {
+    const qStr = apenasAbertas ? '?apenasAbertas=true' : '';
+    const res = await rawRequest<{ items: RelatorioAgingOpItem[] }>(
+      `/relatorios/aging-ops${qStr}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao gerar Aging de OPs.');
+    }
+    return res.data.items;
+  },
+
+  async fetchRelatorioProdutividade(params?: {
+    operador?: string;
+    maquina?: string;
+    dataInicio?: string;
+    dataFim?: string;
+  }): Promise<RelatorioProdutividadeOperadorItem[]> {
+    const qs = new URLSearchParams();
+    if (params?.operador) qs.set('operador', params.operador);
+    if (params?.maquina) qs.set('maquina', params.maquina);
+    if (params?.dataInicio) qs.set('dataInicio', params.dataInicio);
+    if (params?.dataFim) qs.set('dataFim', params.dataFim);
+    const qStr = qs.toString();
+    const res = await rawRequest<{ items: RelatorioProdutividadeOperadorItem[] }>(
+      `/relatorios/produtividade${qStr ? `?${qStr}` : ''}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao gerar produtividade por operador.');
+    }
+    return res.data.items;
+  },
+
+  async fetchSaudeSistema(): Promise<SaudeSistemaInfo> {
+    const res = await rawRequest<SaudeSistemaInfo>('/sistema/saude', { method: 'GET' }, true);
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao consultar saúde do sistema.');
+    }
+    return res.data;
+  },
+
+  async fetchApsCargaMaquinas(params?: {
+    dataBase?: string;
+    horizonteDias?: number;
+    modo?: ModoAps;
+    incluirFinsDeSemana?: boolean;
+    maquina?: string;
+  }): Promise<ApsCargaMaquinasResultado> {
+    const qs = new URLSearchParams();
+    if (params?.dataBase) qs.set('dataBase', params.dataBase);
+    if (params?.horizonteDias) qs.set('horizonteDias', String(params.horizonteDias));
+    if (params?.modo) qs.set('modo', params.modo);
+    if (params?.incluirFinsDeSemana !== undefined) {
+      qs.set('incluirFinsDeSemana', params.incluirFinsDeSemana ? 'true' : 'false');
+    }
+    if (params?.maquina) qs.set('maquina', params.maquina);
+    const qStr = qs.toString();
+    const res = await rawRequest<ApsCargaMaquinasResultado>(
+      `/aps/carga-maquinas${qStr ? `?${qStr}` : ''}`,
+      { method: 'GET' },
+      true
+    );
+    if (!res.ok || !res.data) {
+      throw new Error(res.errorMessage || 'Erro ao calcular carga de máquinas (APS).');
+    }
+    return res.data;
+  },
+
+  async reagendarOrdemAps(
+    id: string,
+    payload: {
+      dataInicio?: string;
+      previsaoEntrega?: string | null;
+      prioridade?: PrioridadeOrdem;
+    },
+    currentState: FabricaDatabaseState
+  ): Promise<ServiceResult> {
+    return this.mutate(
+      `/aps/ordens/${encodeURIComponent(id)}/cronograma`,
+      'PATCH',
+      currentState,
+      payload
+    );
+  },
+
+  async executarBackupAutomatico(
+    tipo: 'manual' | 'automatico' = 'manual'
+  ): Promise<{ saude: SaudeSistemaInfo; notifications?: ServiceNotification[] }> {
+    const res = await rawRequest<{
+      ok: boolean;
+      saude: SaudeSistemaInfo;
+      notifications?: ServiceNotification[];
+    }>(
+      '/sistema/backup-automatico',
+      {
+        method: 'POST',
+        body: JSON.stringify({ tipo }),
+      },
+      true
+    );
+    if (!res.ok || !res.data?.saude) {
+      throw new Error(res.errorMessage || 'Erro ao gerar backup físico SQLite.');
+    }
+    return {
+      saude: res.data.saude,
+      notifications: res.data.notifications,
+    };
+  },
+
+  async downloadBackupDb(id: number, arquivoNome: string): Promise<void> {
+    const headers = new Headers();
+    const token = authSession.getToken();
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
+    const res = await fetch(`/api/v1/sistema/backups/${id}/download`, {
+      method: 'GET',
+      headers,
+    });
+    if (res.status === 401) {
+      authSession.clear();
+      throw new Error('Sessão expirada.');
+    }
+    if (!res.ok) {
+      const errBody = await parseJsonSafe<ApiErrorPayload>(res);
+      throw new Error(errBody?.error?.message || `Falha ao baixar backup (${res.status}).`);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = arquivoNome || `backup_${id}.db`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
   },
 
   subscribeAndonStream(onEvent: (eventName: string) => void): () => void {

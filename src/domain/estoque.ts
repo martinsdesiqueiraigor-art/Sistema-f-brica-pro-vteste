@@ -24,6 +24,18 @@ export const calcularDisponibilidadeMaterial = (
   };
 };
 
+export interface ComponenteExplodidoBoM {
+  produtoId: number;
+  produtoNome: string;
+  codigo?: string;
+  numeroDesenho?: string;
+  fatorPorUnidade: number;
+  quantidadeTotal: number;
+  bom?: BoM;
+  reservas: ReservaMaterialOP[];
+  statusEstoque: 'Liberado' | 'Pendente de Matéria-Prima';
+}
+
 export const calcularReservasOp = ({
   bom,
   materiais,
@@ -38,7 +50,10 @@ export const calcularReservasOp = ({
   reservas: ReservaMaterialOP[];
   statusEstoque: 'Liberado' | 'Pendente de Matéria-Prima';
 } => {
-  const reservas: ReservaMaterialOP[] = (bom?.itens || []).map((item) => {
+  // Itens com componenteProdutoId são semiacabados internos que geram OPs Filhas próprias
+  const itensEstoqueDireto = (bom?.itens || []).filter((item) => !item.componenteProdutoId);
+
+  const reservas: ReservaMaterialOP[] = itensEstoqueDireto.map((item) => {
     const qtdNecessaria = round3(item.quantidadePorUnidade * quantidade);
     const mat = materiais.find(
       (m) => m.id === item.materialId || m.nome.toLowerCase() === item.materialNome.toLowerCase()
@@ -73,15 +88,91 @@ export const calcularReservasOp = ({
     };
   });
 
-  const temItensBoM = reservas.length > 0;
-  const todosAtendidos = temItensBoM && reservas.every((r) => r.atendido);
-  const statusEstoque: 'Liberado' | 'Pendente de Matéria-Prima' = temItensBoM
-    ? todosAtendidos
-      ? 'Liberado'
-      : 'Pendente de Matéria-Prima'
-    : 'Liberado';
+  const temItensEstoque = reservas.length > 0;
+  const todosAtendidos = !temItensEstoque || reservas.every((r) => r.atendido);
+  const statusEstoque: 'Liberado' | 'Pendente de Matéria-Prima' = todosAtendidos
+    ? 'Liberado'
+    : 'Pendente de Matéria-Prima';
 
   return { reservas, statusEstoque };
+};
+
+export const explodirNecessidadesBomMultinivel = ({
+  produtoId,
+  quantidade,
+  produtos,
+  boms,
+  materiais,
+}: {
+  produtoId?: number;
+  quantidade: number;
+  produtos: Array<{ id: number; nome: string; codigo?: string; numeroDesenho?: string; tipoItem?: string }>;
+  boms: BoM[];
+  materiais: MaterialEstoque[];
+}): {
+  bomPai?: BoM;
+  ehMultinivel: boolean;
+  componentesFilhos: ComponenteExplodidoBoM[];
+  reservasPai: ReservaMaterialOP[];
+  statusEstoquePai: 'Liberado' | 'Pendente de Matéria-Prima';
+  statusEstoqueGeral: 'Liberado' | 'Pendente de Matéria-Prima';
+} => {
+  const prodPai = produtos.find((p) => p.id === produtoId);
+  const bomPai = boms.find(
+    (b) => b.produtoId === produtoId || (prodPai && b.nome.toLowerCase() === prodPai.nome.toLowerCase())
+  );
+
+  const { reservas: reservasPai, statusEstoque: statusEstoquePai } = calcularReservasOp({
+    bom: bomPai,
+    materiais,
+    quantidade,
+  });
+
+  const subItens = (bomPai?.itens || []).filter((it) => Boolean(it.componenteProdutoId));
+  const componentesFilhos: ComponenteExplodidoBoM[] = [];
+
+  for (const sub of subItens) {
+    const compProd = produtos.find((p) => p.id === sub.componenteProdutoId);
+    const compBom = boms.find(
+      (b) =>
+        b.produtoId === sub.componenteProdutoId ||
+        (compProd && b.nome.toLowerCase() === compProd.nome.toLowerCase())
+    );
+    const fator = sub.qtdPecasPorProduto || sub.quantidadePorUnidade || 1;
+    const qtdFilha = round3(fator * quantidade);
+    const resFilha = calcularReservasOp({
+      bom: compBom,
+      materiais,
+      quantidade: qtdFilha,
+    });
+
+    componentesFilhos.push({
+      produtoId: sub.componenteProdutoId!,
+      produtoNome: compProd?.nome || sub.componenteProdutoNome || sub.materialNome,
+      codigo: compProd?.codigo,
+      numeroDesenho: compProd?.numeroDesenho,
+      fatorPorUnidade: fator,
+      quantidadeTotal: qtdFilha,
+      bom: compBom,
+      reservas: resFilha.reservas,
+      statusEstoque: resFilha.statusEstoque,
+    });
+  }
+
+  const ehMultinivel = componentesFilhos.length > 0;
+  const statusEstoqueGeral: 'Liberado' | 'Pendente de Matéria-Prima' =
+    statusEstoquePai === 'Liberado' && componentesFilhos.every((c) => c.statusEstoque === 'Liberado')
+      ? 'Liberado'
+      : 'Pendente de Matéria-Prima';
+
+  return {
+    bomPai,
+    ehMultinivel,
+    componentesFilhos,
+    reservasPai,
+    statusEstoquePai,
+    statusEstoqueGeral,
+  };
 };
 
 export const aplicarDeltaReservaEstoque = (

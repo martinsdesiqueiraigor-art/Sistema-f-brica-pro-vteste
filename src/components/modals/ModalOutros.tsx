@@ -19,12 +19,19 @@ export const ModalNovaBom: React.FC<{
 
   // Campos para adicionar novo item na BoM
   const materiaisSelecionaveis = materiais.filter((m) => m.categoria !== 'Produtos Acabados');
+  const [origemItem, setOrigemItem] = useState<'estoque' | 'semiacabado'>('estoque');
   const [matSelecionadoId, setMatSelecionadoId] = useState<number>(0);
+  const [subProdutoId, setSubProdutoId] = useState<number>(0);
+  const [qtdSubProduto, setQtdSubProduto] = useState<number>(1);
   const [nomePeca, setNomePeca] = useState('');
   const [medidaMm, setMedidaMm] = useState<number>(500);
   const [perdaCorteMm, setPerdaCorteMm] = useState<number>(5);
   const [qtdPecasPorProduto, setQtdPecasPorProduto] = useState<number>(1);
   const [qtdInsumo, setQtdInsumo] = useState<number>(1);
+
+  const subprodutosSelecionaveis = produtos.filter(
+    (p) => p.id !== produtoId && (p.tipoItem === 'semiacabado' || p.tipoItem !== 'materia_prima')
+  );
 
   useEffect(() => {
     if (bomParaEditar) {
@@ -39,6 +46,10 @@ export const ModalNovaBom: React.FC<{
     }
     const m0 = materiaisSelecionaveis[0];
     if (m0) setMatSelecionadoId(m0.id);
+    const sub0 = produtos.find((p) => p.tipoItem === 'semiacabado') || produtos[1] || produtos[0];
+    if (sub0) setSubProdutoId(sub0.id);
+    setOrigemItem('estoque');
+    setQtdSubProduto(1);
     setNomePeca('');
     setMedidaMm(500);
     setPerdaCorteMm(5);
@@ -51,6 +62,8 @@ export const ModalNovaBom: React.FC<{
 
   const matAtual =
     materiaisSelecionaveis.find((m) => m.id === matSelecionadoId) || materiaisSelecionaveis[0];
+  const subAtual =
+    subprodutosSelecionaveis.find((p) => p.id === subProdutoId) || subprodutosSelecionaveis[0];
   const isLinear = isMaterialLinear(matAtual);
   const metrosCalculadosUnitario = calcularConsumoLinearMetros(
     medidaMm,
@@ -59,6 +72,31 @@ export const ModalNovaBom: React.FC<{
   );
 
   const handleAdicionarItem = () => {
+    if (origemItem === 'semiacabado') {
+      if (!subAtual) {
+        setErro('Cadastre ao menos um item semiacabado no catálogo de Produtos primeiro.');
+        return;
+      }
+      if (qtdSubProduto <= 0) {
+        setErro('Informe a quantidade de peças deste subcomponente por unidade montada.');
+        return;
+      }
+      const novoItem: ItemBoM = {
+        componenteProdutoId: subAtual.id,
+        componenteProdutoNome: subAtual.nome,
+        materialNome: subAtual.nome,
+        tipoConsumo: 'unitario',
+        nomePeca: nomePeca.trim() || subAtual.nome,
+        qtdPecasPorProduto: Math.max(1, Math.round(qtdSubProduto)),
+        quantidadePorUnidade: round3(qtdSubProduto),
+        unidade: 'un',
+      };
+      setItens((prev) => [...prev, novoItem]);
+      setNomePeca('');
+      setErro('');
+      return;
+    }
+
     if (!matAtual) {
       setErro('Cadastre ao menos uma matéria-prima ou insumo no Estoque primeiro.');
       return;
@@ -116,7 +154,9 @@ export const ModalNovaBom: React.FC<{
     }
 
     const componentesResumo = itens.map((it) =>
-      it.tipoConsumo === 'linear_metros'
+      it.componenteProdutoId
+        ? `${it.componenteProdutoNome || it.materialNome} (OP Filha)`
+        : it.tipoConsumo === 'linear_metros'
         ? `${it.nomePeca || 'Peça'} (${it.materialNome} - ${it.medidaMm}mm)`
         : `${it.materialNome}`
     );
@@ -188,121 +228,188 @@ export const ModalNovaBom: React.FC<{
             </select>
           </div>
 
-          {/* Bloco Adicionar Material / Insumo */}
+          {/* Bloco Adicionar Material / Insumo / Subproduto Fabricado */}
           <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700 dark:text-slate-200 flex items-center gap-1.5">
-                {isLinear ? <Ruler className="w-4 h-4 text-amber-500" /> : <Package className="w-4 h-4 text-blue-500" />}
-                Adicionar Matéria-Prima ou Insumo do Almoxarifado
-              </span>
-              {matAtual && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setOrigemItem('estoque')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    origemItem === 'estoque'
+                      ? 'bg-slate-900 dark:bg-amber-600 text-white'
+                      : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Matéria-Prima / Insumo (Estoque)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setOrigemItem('semiacabado')}
+                  className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                    origemItem === 'semiacabado'
+                      ? 'bg-amber-600 text-white'
+                      : 'bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                  }`}
+                >
+                  Subconjunto Fabricado (OP Filha)
+                </button>
+              </div>
+              {origemItem === 'estoque' && matAtual && (
                 <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300">
                   Unidade Estoque: <strong>{matAtual.unidade || 'un'}</strong>
                 </span>
               )}
             </div>
 
-            <div>
-              <select
-                value={matAtual?.id || ''}
-                onChange={(e) => setMatSelecionadoId(Number(e.target.value))}
-                className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold"
-              >
-                {materiaisSelecionaveis.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    [{m.categoria}] {m.nome} — Saldo: {m.quantidade} {m.unidade || 'un'}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {isLinear ? (
+            {origemItem === 'semiacabado' ? (
               <div className="space-y-2.5">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nome da Peça</label>
-                    <input
-                      type="text"
-                      value={nomePeca}
-                      onChange={(e) => setNomePeca(e.target.value)}
-                      placeholder="Ex: Haste, Camisa"
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Medida Peça (mm)</label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={medidaMm}
-                      onChange={(e) => setMedidaMm(parseFloat(e.target.value) || 0)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Perda Serra (mm)</label>
-                    <input
-                      type="number"
-                      min="0"
-                      step="0.5"
-                      value={perdaCorteMm}
-                      onChange={(e) => setPerdaCorteMm(parseFloat(e.target.value) || 0)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Qtd Peças/Unid</label>
-                    <input
-                      type="number"
-                      min="1"
-                      step="1"
-                      value={qtdPecasPorProduto}
-                      onChange={(e) => setQtdPecasPorProduto(parseInt(e.target.value) || 1)}
-                      className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
-                    />
-                  </div>
+                <div>
+                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                    Item Fabricado Interno (Gera OP Filha automática com roteiro próprio)
+                  </label>
+                  <select
+                    value={subAtual?.id || ''}
+                    onChange={(e) => setSubProdutoId(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    {subprodutosSelecionaveis.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.nome} [{p.codigo}] {p.tipoItem === 'semiacabado' ? '· Semiacabado' : ''}
+                      </option>
+                    ))}
+                  </select>
                 </div>
 
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
-                  <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 font-semibold">
-                    📐 Cálculo em Metros: ({medidaMm}mm + {perdaCorteMm}mm) × {qtdPecasPorProduto} ÷ 1000 ={' '}
-                    <strong>{metrosCalculadosUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un</strong>
-                  </span>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+                  <div className="flex-1">
+                    <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                      Quantidade por 1 unidade do produto pai
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={qtdSubProduto}
+                      onChange={(e) => setQtdSubProduto(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                    />
+                  </div>
                   <button
                     type="button"
                     onClick={handleAdicionarItem}
-                    className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 self-end cursor-pointer"
+                    className="px-3.5 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    Adicionar Barra/Tubo
+                    Vincular Subconjunto
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
-                <div className="flex-1">
-                  <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
-                    Quantidade Utilizada por 1 Produto ({matAtual?.unidade || 'un'})
-                  </label>
-                  <input
-                    type="number"
-                    min="0.01"
-                    step="0.01"
-                    value={qtdInsumo}
-                    onChange={(e) => setQtdInsumo(parseFloat(e.target.value) || 0)}
-                    className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
-                  />
+              <>
+                <div>
+                  <select
+                    value={matAtual?.id || ''}
+                    onChange={(e) => setMatSelecionadoId(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold"
+                  >
+                    {materiaisSelecionaveis.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        [{m.categoria}] {m.nome} — Saldo: {m.quantidade} {m.unidade || 'un'}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                <button
-                  type="button"
-                  onClick={handleAdicionarItem}
-                  className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  Adicionar Insumo
-                </button>
-              </div>
+
+                {isLinear ? (
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                      <div className="col-span-2 sm:col-span-1">
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Nome da Peça</label>
+                        <input
+                          type="text"
+                          value={nomePeca}
+                          onChange={(e) => setNomePeca(e.target.value)}
+                          placeholder="Ex: Haste, Camisa"
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Medida Peça (mm)</label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={medidaMm}
+                          onChange={(e) => setMedidaMm(parseFloat(e.target.value) || 0)}
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Perda Serra (mm)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={perdaCorteMm}
+                          onChange={(e) => setPerdaCorteMm(parseFloat(e.target.value) || 0)}
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">Qtd Peças/Unid</label>
+                        <input
+                          type="number"
+                          min="1"
+                          step="1"
+                          value={qtdPecasPorProduto}
+                          onChange={(e) => setQtdPecasPorProduto(parseInt(e.target.value) || 1)}
+                          className="w-full px-2.5 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
+                      <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 font-semibold">
+                        📐 Cálculo em Metros: ({medidaMm}mm + {perdaCorteMm}mm) × {qtdPecasPorProduto} ÷ 1000 ={' '}
+                        <strong>{metrosCalculadosUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un</strong>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleAdicionarItem}
+                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold flex items-center gap-1 self-end cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        Adicionar Barra/Tubo
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+                    <div className="flex-1">
+                      <label className="block text-[10px] font-bold uppercase text-slate-500 mb-1">
+                        Quantidade Utilizada por 1 Produto ({matAtual?.unidade || 'un'})
+                      </label>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={qtdInsumo}
+                        onChange={(e) => setQtdInsumo(parseFloat(e.target.value) || 0)}
+                        className="w-full px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-mono font-bold"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleAdicionarItem}
+                      className="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-900 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      Adicionar Insumo
+                    </button>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -311,13 +418,13 @@ export const ModalNovaBom: React.FC<{
             <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span>Itens da Estrutura Técnica ({itens.length})</span>
               <span className="text-[11px] font-normal text-slate-400">
-                Base para reserva na OP e baixa automática em metros/unidades
+                Base para explosão de OPs filhas, reserva e baixa automática (Backflush)
               </span>
             </div>
 
             {itens.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400 border border-dashed border-slate-300 dark:border-slate-700 rounded-lg">
-                Nenhum item adicionado ainda. Selecione os materiais acima e clique em Adicionar.
+                Nenhum item adicionado ainda. Selecione os materiais ou subconjuntos acima e clique em Adicionar.
               </div>
             ) : (
               <div className="max-h-56 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg">
@@ -328,13 +435,17 @@ export const ModalNovaBom: React.FC<{
                   >
                     <div className="min-w-0">
                       <div className="font-semibold text-slate-800 dark:text-slate-100 truncate">
-                        {it.tipoConsumo === 'linear_metros' && it.nomePeca ? (
+                        {it.componenteProdutoId ? (
+                          <span className="text-amber-700 dark:text-amber-400 font-bold mr-1.5">[OP Filha · Semiacabado]</span>
+                        ) : it.tipoConsumo === 'linear_metros' && it.nomePeca ? (
                           <span className="text-amber-600 dark:text-amber-400 mr-1.5">[{it.nomePeca}]</span>
                         ) : null}
-                        {it.materialNome}
+                        {it.componenteProdutoNome || it.materialNome}
                       </div>
                       <div className="text-[11px] text-slate-500 dark:text-slate-400 font-mono">
-                        {it.tipoConsumo === 'linear_metros'
+                        {it.componenteProdutoId
+                          ? `Subconjunto fabricado: ${it.qtdPecasPorProduto || it.quantidadePorUnidade} un/un (dispara OP dependente)`
+                          : it.tipoConsumo === 'linear_metros'
                           ? `${it.qtdPecasPorProduto || 1}x peça de ${it.medidaMm}mm (+${it.perdaCorteMm || 0}mm corte) = ${it.quantidadePorUnidade.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} metros/un`
                           : `Consumo: ${it.quantidadePorUnidade.toLocaleString('pt-BR', { maximumFractionDigits: 3 })} ${it.unidade || 'un'}/un`}
                       </div>
@@ -373,22 +484,29 @@ export const ModalNovoCentro: React.FC<{
   isOpen: boolean;
   onClose: () => void;
   centroParaEditar: CentroTrabalho | null;
-  onSalvar: (dados: { id?: number; nome: string; capacidade: number; eficiencia: number; operador: string }) => void;
+  onSalvar: (dados: {
+    id?: number;
+    nome: string;
+    capacidade: number;
+    capacidadeHorasDia?: number;
+    eficiencia: number;
+    operador: string;
+  }) => void;
 }> = ({ isOpen, onClose, centroParaEditar, onSalvar }) => {
   const [nome, setNome] = useState('');
-  const [capacidade, setCapacidade] = useState(30);
+  const [capacidadeHorasDia, setCapacidadeHorasDia] = useState(8);
   const [eficiencia, setEficiencia] = useState(90);
   const [operador, setOperador] = useState('');
 
   useEffect(() => {
     if (centroParaEditar) {
       setNome(centroParaEditar.nome);
-      setCapacidade(centroParaEditar.capacidade);
+      setCapacidadeHorasDia(centroParaEditar.capacidadeHorasDia ?? 8);
       setEficiencia(centroParaEditar.eficiencia);
       setOperador(centroParaEditar.operador);
     } else {
       setNome('');
-      setCapacidade(30);
+      setCapacidadeHorasDia(8);
       setEficiencia(90);
       setOperador('');
     }
@@ -417,11 +535,15 @@ export const ModalNovoCentro: React.FC<{
         <form
           onSubmit={(e) => {
             e.preventDefault();
+            const horasValidas = Math.min(24, Math.max(0.5, capacidadeHorasDia || 8));
+            const effValida = Math.min(100, Math.max(1, eficiencia));
+            const capEstimada = centroParaEditar?.capacidade || Math.max(1, Math.round(horasValidas * 4));
             onSalvar({
               id: centroParaEditar?.id,
               nome: nome.trim(),
-              capacidade: Math.max(1, capacidade),
-              eficiencia: Math.min(100, Math.max(1, eficiencia)),
+              capacidade: capEstimada,
+              capacidadeHorasDia: horasValidas,
+              eficiencia: effValida,
               operador: operador.trim() || 'Não atribuído',
             });
             onClose();
@@ -446,16 +568,21 @@ export const ModalNovoCentro: React.FC<{
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="fCentroCapacidadeInput" className="block text-xs font-semibold mb-1 text-slate-600 dark:text-slate-400">
-                Capacidade (peças/dia)
+                Carga Disponível (horas/dia)
               </label>
               <input
                 id="fCentroCapacidadeInput"
                 type="number"
-                min="1"
-                value={capacidade}
-                onChange={(e) => setCapacidade(parseInt(e.target.value) || 1)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
+                min="0.5"
+                max="24"
+                step="0.5"
+                value={capacidadeHorasDia}
+                onChange={(e) => setCapacidadeHorasDia(parseFloat(e.target.value) || 8)}
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono tabular-nums"
               />
+              <span className="text-[10px] text-slate-400 block mt-1">
+                Ex: 8h (1 turno), 16h (2 turnos)
+              </span>
             </div>
 
             <div>
@@ -469,7 +596,7 @@ export const ModalNovoCentro: React.FC<{
                 max="100"
                 value={eficiencia}
                 onChange={(e) => setEficiencia(parseInt(e.target.value) || 1)}
-                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm"
+                className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono tabular-nums"
               />
             </div>
           </div>

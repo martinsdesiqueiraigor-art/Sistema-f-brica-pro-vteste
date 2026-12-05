@@ -32,6 +32,13 @@ export const getDefaultState = (): FabricaDatabaseState => ({
   operadores: OPERADORES_INICIAIS,
   apontamentos: APONTAMENTOS_INICIAIS,
   paradas: PARADAS_INICIAIS,
+  desenhos: [],
+  parametrosSistema: {
+    fimTurno: '22:00',
+    comentarioParadaMin: 15,
+    oeeMetaPadrao: 85,
+    retencaoBackupDias: 30,
+  },
 });
 
 export const loadSnapshotSync = (): FabricaDatabaseState => {
@@ -60,6 +67,25 @@ export const loadSnapshotSync = (): FabricaDatabaseState => {
         ? parsed.apontamentos
         : defaults.apontamentos,
       paradas: Array.isArray(parsed.paradas) ? parsed.paradas : defaults.paradas,
+      desenhos: Array.isArray(parsed.desenhos) ? parsed.desenhos : defaults.desenhos,
+      parametrosSistema:
+        parsed.parametrosSistema && typeof parsed.parametrosSistema === 'object'
+          ? {
+              fimTurno: String(parsed.parametrosSistema.fimTurno || '22:00'),
+              comentarioParadaMin: Math.max(
+                1,
+                Number(parsed.parametrosSistema.comentarioParadaMin || 15)
+              ),
+              oeeMetaPadrao: Math.max(
+                1,
+                Math.min(100, Number(parsed.parametrosSistema.oeeMetaPadrao || 85))
+              ),
+              retencaoBackupDias: Math.max(
+                1,
+                Math.min(365, Number(parsed.parametrosSistema.retencaoBackupDias || 30))
+              ),
+            }
+          : defaults.parametrosSistema,
     };
   } catch (e) {
     console.error('Erro ao ler dados locais:', e);
