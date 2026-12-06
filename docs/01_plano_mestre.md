@@ -69,7 +69,8 @@ Durante a validação operacional do baseline atual (Fases 1–3) e análise com
 | 2 | **Dados de exemplo do cilindro + nova numeração** | ✅ Concluída | Apagar os dados inventados atuais e criar o exemplo *Cilindro CH-100x60* ([`07_dados_exemplo.md`](07_dados_exemplo.md)). OP e desenho no formato hierárquico ([`03_regras_negocio.md` §9](03_regras_negocio.md)). |
 | 3 | **Testes automáticos** | ✅ Concluída | Testes das regras de domínio (`src/domain/`) e da API (login, permissões, OP pai/filhas, estoque, apontamento). |
 | 4 | **CI no GitHub** | ✅ Concluída | Workflow que roda `npm run lint`, os testes e o build a cada PR. Substituiu o workflow Jekyll, que não testava o sistema. |
-| 5 | **Docker** | 🗓️ Próxima (quando for instalar na fábrica) | Imagem para instalar no servidor da fábrica com um comando. |
+| 5 | **Instalador Windows** | ✅ Concluída | `windows\instalar.bat` instala em dois cliques e cria o atalho ([`08_instalar_windows.md`](08_instalar_windows.md)). Substitui o Docker como forma de instalar na fábrica. |
+| 6 | **Docker** | 🗓️ Opcional | Só se o servidor da fábrica for Linux. |
 | — | **Fase 8 (custo real)** | ⏸️ Adiada | Só começa quando o Igor decidir. Tamanho estimado: médio para grande. |
 
 Decisões registradas:

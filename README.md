@@ -18,7 +18,7 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 | **Visual Casillas** | ✅ Concluída | Identidade Casillas Fábrica (tema escuro, logo, menu com busca e abas), HTML offline corrigido e correções de OEE, `npm run start` e `JWT_SECRET` (PRs #2 e #3). |
 | **Fase 8** | ⏸️ Adiada | Apuração de Custo Real da OP. Só começa quando houver decisão. |
 
-**Próximas etapas:** dados de exemplo do cilindro com numeração hierárquica de OPs e desenhos, testes automáticos, CI e Docker. Detalhes em [`docs/01_plano_mestre.md`](docs/01_plano_mestre.md#5-próximas-etapas-ordem-combinada-em-06122026).
+**Próximas etapas:** revisão do desenho, aba Desenho no terminal, limpeza e instalador Windows (em andamento); Fase 8 adiada. Detalhes em [`docs/01_plano_mestre.md`](docs/01_plano_mestre.md#5-próximas-etapas-ordem-combinada-em-06122026).
 
 ---
 
@@ -96,7 +96,10 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 - **Node.js 22.13 ou mais novo** (o servidor usa o SQLite nativo do Node, `node:sqlite`). No Windows, use o instalador LTS de nodejs.org.
 - Python **não** é necessário.
 
-### 2. Rodar o sistema
+### 2. Instalar no Windows (servidor da fábrica)
+Baixe o ZIP do repositório, extraia e dê dois cliques em `windows\instalar.bat`. Ele instala o que falta, cria o `.env` e um atalho **Casillas Fabrica** na área de trabalho. Passo a passo em [`docs/08_instalar_windows.md`](docs/08_instalar_windows.md).
+
+### 3. Rodar pelo terminal (qualquer sistema)
 ```bash
 npm install
 
@@ -115,7 +118,7 @@ Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administr
 
 **Sem instalar nada:** `public/sistema_fabrica_pro.html` abre direto no navegador (inclusive no celular) em modo offline, com dados de exemplo salvos no próprio navegador. Endereço e outros jeitos de testar em [`docs/06_como_testar.md`](docs/06_como_testar.md).
 
-### 3. Scripts Disponíveis (`package.json`)
+### 4. Scripts Disponíveis (`package.json`)
 
 | Comando | Descrição |
 | :--- | :--- |
