@@ -219,3 +219,47 @@ describe('chão de fábrica (apontamento)', () => {
     assert.equal(livre.status, 200, JSON.stringify(livre.body));
   });
 });
+
+describe('revisão do desenho', () => {
+  const haste = async () => (await api('GET', '/snapshot', undefined, tokenAdmin)).body;
+
+  test('dados de exemplo começam na Rev. A, e as OPs também', async () => {
+    const s = await haste();
+    assert.equal(s.produtos.find((p: any) => p.id === 3).revisaoDesenho, 'A');
+    assert.equal(s.ordens.find((o: any) => o.id === '0001.002').revisaoDesenho, 'A');
+  });
+
+  test('revisão inválida é recusada', async () => {
+    const r = await api(
+      'POST',
+      '/produtos',
+      { id: 3, nome: 'Haste Ø60 x 830 (CH-100x60)', codigo: 'HAS-060', numeroDesenho: '001.002.001', revisaoDesenho: '2', tipoItem: 'semiacabado' },
+      tokenAdmin
+    );
+    assert.equal(r.status, 400);
+    assert.equal(r.body.error.code, 'REVISAO_INVALIDA');
+  });
+
+  test('haste passa para Rev. B: OP antiga fica na A, OP nova sai na B', async () => {
+    const r = await api(
+      'POST',
+      '/produtos',
+      { id: 3, nome: 'Haste Ø60 x 830 (CH-100x60)', codigo: 'HAS-060', numeroDesenho: '001.002.001', revisaoDesenho: 'b', tipoItem: 'semiacabado' },
+      tokenAdmin
+    );
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.data.produtos.find((p: any) => p.id === 3).revisaoDesenho, 'B');
+    assert.equal(r.body.data.ordens.find((o: any) => o.id === '0001.002').revisaoDesenho, 'A');
+
+    const nova = await api(
+      'POST',
+      '/ordens',
+      { produto: 'Cilindro Hidráulico CH-100x60', produtoId: 1, quantidade: 1, dataInicio: '2026-12-08', status: 'planejado', operador: 'Maria Santos' },
+      tokenAdmin
+    );
+    assert.equal(nova.status, 201, JSON.stringify(nova.body));
+    const pai = nova.body.data.ordens[0];
+    const hasteNova = nova.body.data.ordens.find((o: any) => o.opPaiId === pai.id && o.produtoId === 3);
+    assert.equal(hasteNova.revisaoDesenho, 'B');
+  });
+});

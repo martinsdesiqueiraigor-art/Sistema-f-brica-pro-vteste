@@ -44,6 +44,12 @@ export const ensureSchemaMigrations = (db: DatabaseSync): void => {
   if (!hasColumn('produtos', 'tipo_item')) {
     db.exec("ALTER TABLE produtos ADD COLUMN tipo_item TEXT NOT NULL DEFAULT 'acabado';");
   }
+  if (!hasColumn('produtos', 'revisao_desenho')) {
+    db.exec("ALTER TABLE produtos ADD COLUMN revisao_desenho TEXT NOT NULL DEFAULT 'A';");
+  }
+  if (!hasColumn('ordens_producao', 'revisao_desenho')) {
+    db.exec('ALTER TABLE ordens_producao ADD COLUMN revisao_desenho TEXT;');
+  }
   if (!hasColumn('centros_trabalho', 'capacidade_horas_dia')) {
     db.exec('ALTER TABLE centros_trabalho ADD COLUMN capacidade_horas_dia REAL NOT NULL DEFAULT 8.0;');
   }
@@ -181,10 +187,10 @@ export const seedInitialData = (db: DatabaseSync): void => {
   for (const o of OPERADORES_INICIAIS) insOperadorMes.run(o.matricula, o.nome, o.turno);
 
   const insProd = db.prepare(
-    'INSERT INTO produtos (id, nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+    'INSERT INTO produtos (id, nome, codigo, numero_desenho, revisao_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)'
   );
   for (const p of PRODUTOS_INICIAIS) {
-    insProd.run(p.id, p.nome, p.codigo, p.numeroDesenho ?? null, p.categoria ?? null, p.tipoItem ?? 'acabado', p.spec ?? null);
+    insProd.run(p.id, p.nome, p.codigo, p.numeroDesenho ?? null, p.revisaoDesenho ?? 'A', p.categoria ?? null, p.tipoItem ?? 'acabado', p.spec ?? null);
   }
 
   const insCentro = db.prepare(
@@ -241,7 +247,7 @@ export const seedInitialData = (db: DatabaseSync): void => {
   }
 
   const insOp = db.prepare(
-    'INSERT INTO ordens_producao (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, etapa_atual, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+    'INSERT INTO ordens_producao (id, produto, produto_id, numero_desenho, revisao_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, etapa_atual, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
   const insEt = db.prepare(
     'INSERT INTO op_etapas (op_id, numero_etapa, descricao_etapa, codigo_maquina_padrao, tempo_ciclo_minutos, saldo_residual, status_execucao) VALUES (?, ?, ?, ?, ?, ?, ?)'
@@ -255,6 +261,7 @@ export const seedInitialData = (db: DatabaseSync): void => {
       op.produto,
       op.produtoId ?? null,
       op.numeroDesenho ?? null,
+      op.revisaoDesenho ?? null,
       op.serie,
       op.quantidade,
       op.dataInicio,
@@ -301,6 +308,7 @@ export const buildFullSnapshot = (db: DatabaseSync) => {
     nome: String(r.nome),
     codigo: String(r.codigo),
     numeroDesenho: r.numero_desenho ? String(r.numero_desenho) : undefined,
+    revisaoDesenho: r.revisao_desenho ? String(r.revisao_desenho) : undefined,
     categoria: r.categoria ? String(r.categoria) : undefined,
     tipoItem: (r.tipo_item ? String(r.tipo_item) : 'acabado') as 'materia_prima' | 'insumo' | 'semiacabado' | 'acabado',
     spec: r.spec ? String(r.spec) : undefined,
@@ -395,6 +403,7 @@ export const buildFullSnapshot = (db: DatabaseSync) => {
     produto: String(op.produto),
     produtoId: op.produto_id !== null && op.produto_id !== undefined ? Number(op.produto_id) : undefined,
     numeroDesenho: op.numero_desenho ? String(op.numero_desenho) : undefined,
+    revisaoDesenho: op.revisao_desenho ? String(op.revisao_desenho) : undefined,
     serie: String(op.serie),
     quantidade: Number(op.quantidade),
     dataInicio: String(op.data_inicio),

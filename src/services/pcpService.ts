@@ -147,6 +147,7 @@ export const pcpService = {
       produto: dados.produto,
       produtoId: prodSel?.id ?? dados.produtoId,
       numeroDesenho: prodSel?.numeroDesenho,
+      revisaoDesenho: prodSel?.numeroDesenho ? prodSel.revisaoDesenho || 'A' : undefined,
       serie: dados.serie || 'Série Padrão',
       quantidade: dados.quantidade,
       dataInicio: dados.dataInicio,
@@ -189,6 +190,10 @@ export const pcpService = {
           produto: comp.produtoNome,
           produtoId: comp.produtoId,
           numeroDesenho: comp.numeroDesenho,
+          revisaoDesenho: (() => {
+            const pc = state.produtos.find((p) => p.id === comp.produtoId);
+            return pc?.numeroDesenho ? pc.revisaoDesenho || 'A' : undefined;
+          })(),
           serie: dados.serie || 'Série Padrão',
           quantidade: comp.quantidadeTotal,
           dataInicio: dados.dataInicio,

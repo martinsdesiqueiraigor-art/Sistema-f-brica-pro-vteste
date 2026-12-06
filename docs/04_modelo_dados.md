@@ -112,4 +112,5 @@ backups_historico (registro de snapshots .db automáticos e manuais)
 - **`ordens_producao.id`**: formato `0001` (pai) e `0001.001` (filha), conforme [`03_regras_negocio.md` §9](03_regras_negocio.md). Regras em `src/domain/numeracao.ts`, usadas pelo servidor e pelo modo offline. `op_pai_id` continua existindo. A listagem vem ordenada com a pai mais nova primeiro, seguida das suas filhas.
 - **`produtos.numero_desenho`**: formato `FFF.TTT.NNN`, validado no cadastro de produto (campo opcional "Nº do desenho"). Produto novo não recebe mais `DES-###` automático.
 - **Seed**: `seedInitialData` (servidor) e o modo offline leem a mesma fonte, `src/services/defaultSeed.ts` (exemplo do [`07_dados_exemplo.md`](07_dados_exemplo.md)).
-- **Ainda não feito**: campo de revisão do desenho (`revisao_desenho`) e cadastro de famílias/tipos de componente.
+- **Revisão do desenho (✅)**: `produtos.revisao_desenho` (revisão atual, padrão `A`) e `ordens_producao.revisao_desenho` (revisão com que a OP foi liberada). Regras em `src/domain/numeracao.ts` (`revisaoDesatualizada`).
+- **Ainda não feito**: cadastro de famílias/tipos de componente.

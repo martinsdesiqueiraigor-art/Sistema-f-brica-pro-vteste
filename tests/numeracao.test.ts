@@ -45,3 +45,28 @@ test('número de desenho família.tipo.desenho', () => {
   assert.ok(!ehNumeroDesenhoValido('DES-100'));
   assert.ok(!ehNumeroDesenhoValido('001.002'));
 });
+
+import { ehRevisaoValida, formatarDesenho, revisaoDesatualizada } from '../src/domain/numeracao.ts';
+
+test('revisão do desenho: uma ou duas letras', () => {
+  assert.ok(ehRevisaoValida('A'));
+  assert.ok(ehRevisaoValida('b'));
+  assert.ok(ehRevisaoValida('AA'));
+  assert.ok(!ehRevisaoValida(''));
+  assert.ok(!ehRevisaoValida('1'));
+  assert.ok(!ehRevisaoValida('ABC'));
+});
+
+test('desenho formatado com a revisão', () => {
+  assert.equal(formatarDesenho('001.002.001', 'b'), '001.002.001 Rev. B');
+  assert.equal(formatarDesenho('001.002.001', undefined), '001.002.001');
+  assert.equal(formatarDesenho(undefined, 'A'), '—');
+});
+
+test('OP em revisão antiga é detectada', () => {
+  const produtos = [{ id: 3, revisaoDesenho: 'B' }];
+  assert.deepEqual(revisaoDesatualizada({ produtoId: 3, revisaoDesenho: 'A' }, produtos), { daOp: 'A', atual: 'B' });
+  assert.equal(revisaoDesatualizada({ produtoId: 3, revisaoDesenho: 'B' }, produtos), null);
+  assert.equal(revisaoDesatualizada({ produtoId: 3 }, produtos), null);
+  assert.equal(revisaoDesatualizada({ produtoId: 99, revisaoDesenho: 'A' }, produtos), null);
+});

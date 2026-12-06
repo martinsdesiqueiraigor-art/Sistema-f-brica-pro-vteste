@@ -42,3 +42,39 @@ export const idOpPaiDe = (id: string): string | null => {
   const i = s.lastIndexOf('.');
   return ehIdOpHierarquico(s) && i > 0 ? s.slice(0, i) : null;
 };
+
+// ---------------------------------------------------------------------------
+// Revisão do desenho (Rev. A, B... AA): campo separado do número.
+// A OP guarda a revisão com que foi liberada; se o produto passar para uma
+// revisão nova, a OP fica marcada como "revisão antiga".
+// ---------------------------------------------------------------------------
+export const REVISAO_INICIAL = 'A';
+export const RE_REVISAO = /^[A-Z]{1,2}$/;
+
+export const normalizarRevisao = (rev?: string | null): string =>
+  String(rev ?? '').trim().toUpperCase();
+
+export const ehRevisaoValida = (rev: string): boolean => RE_REVISAO.test(normalizarRevisao(rev));
+
+/** "001.002.001 Rev. B" (ou só o número, se não houver revisão). */
+export const formatarDesenho = (numero?: string | null, revisao?: string | null): string => {
+  const n = String(numero ?? '').trim();
+  const r = normalizarRevisao(revisao);
+  if (!n) return '—';
+  return r ? `${n} Rev. ${r}` : n;
+};
+
+/**
+ * Compara a revisão da OP com a revisão atual do desenho do produto.
+ * Retorna as duas quando a OP está numa revisão antiga; senão null.
+ */
+export const revisaoDesatualizada = (
+  op: { produtoId?: number; revisaoDesenho?: string },
+  produtos: Array<{ id: number; revisaoDesenho?: string }>
+): { daOp: string; atual: string } | null => {
+  const prod = produtos.find((p) => p.id === op.produtoId);
+  const atual = normalizarRevisao(prod?.revisaoDesenho);
+  const daOp = normalizarRevisao(op.revisaoDesenho);
+  if (!atual || !daOp || atual === daOp) return null;
+  return { daOp, atual };
+};

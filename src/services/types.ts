@@ -76,6 +76,8 @@ export interface SalvarProdutoDTO {
   spec: string;
   /** Formato FFF.TTT.NNN (família . tipo . desenho). Vazio = sem desenho. */
   numeroDesenho?: string;
+  /** Revisão do desenho: A, B, ... */
+  revisaoDesenho?: string;
 }
 
 export interface SalvarOSDTO {

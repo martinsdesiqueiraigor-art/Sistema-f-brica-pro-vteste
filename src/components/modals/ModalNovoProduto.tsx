@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Produto, TipoItemProduto } from '../../types';
-import { ehNumeroDesenhoValido } from '../../domain/numeracao';
+import { REVISAO_INICIAL, ehNumeroDesenhoValido, ehRevisaoValida, normalizarRevisao } from '../../domain/numeracao';
 
 interface Props {
   isOpen: boolean;
@@ -15,6 +15,7 @@ interface Props {
     tipoItem?: TipoItemProduto;
     spec: string;
     numeroDesenho?: string;
+    revisaoDesenho?: string;
   }) => void;
 }
 
@@ -44,6 +45,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
   const [nome, setNome] = useState('');
   const [codigo, setCodigo] = useState('');
   const [numeroDesenho, setNumeroDesenho] = useState('');
+  const [revisaoDesenho, setRevisaoDesenho] = useState(REVISAO_INICIAL);
   const [categoria, setCategoria] = useState('Cilindros Hidráulicos');
   const [tipoItem, setTipoItem] = useState<TipoItemProduto>('acabado');
   const [spec, setSpec] = useState('');
@@ -54,6 +56,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
       setNome(produtoParaEditar.nome);
       setCodigo(produtoParaEditar.codigo);
       setNumeroDesenho(produtoParaEditar.numeroDesenho || '');
+      setRevisaoDesenho(produtoParaEditar.revisaoDesenho || REVISAO_INICIAL);
       setCategoria(produtoParaEditar.categoria || 'Cilindros Hidráulicos');
       setTipoItem(produtoParaEditar.tipoItem || 'acabado');
       setSpec(produtoParaEditar.spec || '');
@@ -61,6 +64,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
       setNome('');
       setCodigo('');
       setNumeroDesenho('');
+      setRevisaoDesenho(REVISAO_INICIAL);
       setCategoria('Cilindros Hidráulicos');
       setTipoItem('acabado');
       setSpec('');
@@ -80,6 +84,10 @@ export const ModalNovoProduto: React.FC<Props> = ({
       setErro('Nº do desenho deve seguir o formato família.tipo.desenho, ex.: 001.002.001.');
       return;
     }
+    if (!ehRevisaoValida(revisaoDesenho)) {
+      setErro('Revisão do desenho deve ser uma ou duas letras, ex.: A, B, AA.');
+      return;
+    }
 
     onSalvar({
       id: produtoParaEditar ? produtoParaEditar.id : undefined,
@@ -89,6 +97,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
       tipoItem,
       spec: spec.trim(),
       numeroDesenho: numeroDesenho.trim(),
+      revisaoDesenho: normalizarRevisao(revisaoDesenho),
     });
 
     onClose();
@@ -176,6 +185,27 @@ export const ModalNovoProduto: React.FC<Props> = ({
                 placeholder="Família.tipo.desenho, ex: 001.002.001"
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden"
               />
+            </div>
+
+            <div>
+              <label htmlFor="fProdutoRevisaoInput" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Revisão do desenho
+              </label>
+              <input
+                id="fProdutoRevisaoInput"
+                type="text"
+                maxLength={2}
+                autoCapitalize="characters"
+                value={revisaoDesenho}
+                onChange={(e) => setRevisaoDesenho(e.target.value.toUpperCase())}
+                placeholder="A"
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden"
+              />
+              {produtoParaEditar?.revisaoDesenho && normalizarRevisao(revisaoDesenho) !== produtoParaEditar.revisaoDesenho && (
+                <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
+                  As OPs já abertas continuam na Rev. {produtoParaEditar.revisaoDesenho} e vão mostrar aviso de revisão antiga no terminal.
+                </p>
+              )}
             </div>
 
             <div>

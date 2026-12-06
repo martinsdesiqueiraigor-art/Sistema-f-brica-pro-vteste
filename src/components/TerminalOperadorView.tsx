@@ -37,9 +37,12 @@ import {
   EtapaExecucaoOP,
   DesenhoAnexo,
   ParametrosSistema,
+  Produto,
 } from '../types';
 import {
+  formatarDesenho,
   formatarDuracaoHMS,
+  revisaoDesatualizada,
   getEtapaBloqueioStatus as calcularBloqueioEtapa,
   getLimiteMaximoApontamento as calcularLimiteApontamento,
   parseScanCode,
@@ -65,6 +68,7 @@ interface Props {
   apontamentos: ApontamentoMES[];
   paradas: ParadaMaquina[];
   desenhos?: DesenhoAnexo[];
+  produtos?: Produto[];
   parametrosSistema?: ParametrosSistema;
   operadorAtivo: OperadorMES;
   onMudarOperador: (op: OperadorMES) => void;
@@ -82,6 +86,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
   apontamentos,
   paradas,
   desenhos = [],
+  produtos = [],
   parametrosSistema,
   operadorAtivo,
   onMudarOperador,
@@ -216,6 +221,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
     );
   };
   const desenhoOrdemAtual = encontrarDesenhoDaOp(ordemAtual);
+  const revisaoAntiga = ordemAtual ? revisaoDesatualizada(ordemAtual, produtos) : null;
 
   const historicoHoje = apontamentos.filter(
     (a) =>
@@ -972,6 +978,24 @@ export const TerminalOperadorView: React.FC<Props> = ({
                     </option>
                   ))}
                 </select>
+                {ordemAtual?.numeroDesenho && (
+                  <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                    Desenho: <strong className="font-mono">{formatarDesenho(ordemAtual.numeroDesenho, ordemAtual.revisaoDesenho)}</strong>
+                  </p>
+                )}
+                {revisaoAntiga && (
+                  <div
+                    role="alert"
+                    data-testid="aviso-revisao-antiga"
+                    className="mt-2 p-2.5 rounded-lg border border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2"
+                  >
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>Revisão antiga do desenho.</strong> Esta OP foi liberada na Rev. {revisaoAntiga.daOp}, mas o
+                      desenho atual é a Rev. {revisaoAntiga.atual}. Confirme com o PCP antes de produzir.
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Seleção da Etapa com Saldo Residual e Validação de Roteiro */}

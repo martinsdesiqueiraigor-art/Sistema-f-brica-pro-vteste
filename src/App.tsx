@@ -280,6 +280,7 @@ export default function App() {
                 apontamentos={store.apontamentos}
                 paradas={store.paradas}
                 desenhos={store.desenhos}
+                produtos={store.produtos}
                 parametrosSistema={store.parametrosSistema}
                 operadorAtivo={store.operadorAtivo}
                 onMudarOperador={store.setOperadorAtivo}
