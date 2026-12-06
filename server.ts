@@ -16,7 +16,9 @@ async function startServer() {
 
   app.use('/api/v1', createApiRouter());
 
-  if (process.env.NODE_ENV !== 'production') {
+  const modoProducao = process.env.NODE_ENV === 'production' || process.argv.includes('--producao');
+
+  if (!modoProducao) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -28,6 +30,9 @@ async function startServer() {
     app.get('*', (_req, res) => {
       res.sendFile(path.join(DIST_DIR, 'index.html'));
     });
+  } else {
+    console.error('Pasta dist/ não encontrada. Rode "npm run build" antes de "npm run start".');
+    process.exit(1);
   }
 
   app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
@@ -43,7 +48,7 @@ async function startServer() {
   });
 
   app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Fábrica PRO On-Premise Preview Server rodando em http://0.0.0.0:${PORT}`);
+    console.log(`Casillas Fábrica rodando em http://0.0.0.0:${PORT}`);
   });
 }
 

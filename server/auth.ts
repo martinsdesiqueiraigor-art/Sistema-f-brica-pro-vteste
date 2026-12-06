@@ -23,8 +23,14 @@ export interface AuthenticatedRequest extends Request {
   };
 }
 
-const JWT_SECRET =
-  (process.env.JWT_SECRET || '').trim() || crypto.randomBytes(32).toString('hex');
+const JWT_SECRET_ENV = (process.env.JWT_SECRET || '').trim();
+if (!JWT_SECRET_ENV) {
+  console.warn(
+    '[auth] JWT_SECRET não definido no .env: será gerada uma chave temporária e todos ' +
+      'os usuários terão que entrar de novo sempre que o servidor reiniciar.'
+  );
+}
+const JWT_SECRET = JWT_SECRET_ENV || crypto.randomBytes(32).toString('hex');
 const TOKEN_TTL_SEC = 12 * 60 * 60;
 
 export const getEnvAdminPasscode = (): string =>

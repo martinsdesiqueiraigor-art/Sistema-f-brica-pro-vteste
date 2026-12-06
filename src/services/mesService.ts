@@ -267,7 +267,7 @@ export const mesService = {
 
     const notifications: ServiceNotification[] = [
       {
-        mensagem: `✅ Apontamento concluído: ${qtdBoas} peças boas e ${refugo} refugo(s) apontados na OP ${ap.numOp}!`,
+        mensagem: `Apontamento concluído: ${qtdBoas} peças boas e ${refugo} refugo(s) apontados na OP ${ap.numOp}!`,
         tipo: 'success',
       },
     ];
@@ -277,7 +277,7 @@ export const mesService = {
         .map((m) => `${fmtNum(m.qtd)} ${m.unidade} de ${m.nome}`)
         .join(', ');
       notifications.push({
-        mensagem: `📦 Baixa Automática de Estoque (Backflush): ${resumoConsumo} baixados do almoxarifado!`,
+        mensagem: `Baixa Automática de Estoque (Backflush): ${resumoConsumo} baixados do almoxarifado!`,
         tipo: 'success',
       });
       nextAudit = appendAuditEntry(
@@ -356,7 +356,7 @@ export const mesService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `🚨 Parada acionada em ${codigoMaquina}: ${motivo}`, tipo: 'error' },
+        { mensagem: `Parada acionada em ${codigoMaquina}: ${motivo}`, tipo: 'error' },
       ],
     };
   },
@@ -393,7 +393,7 @@ export const mesService = {
         data: state,
         notifications: [
           {
-            mensagem: `⚠️ Esta parada durou ${duracao} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`,
+            mensagem: `Esta parada durou ${duracao} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`,
             tipo: 'warning',
           },
         ],
@@ -439,7 +439,7 @@ export const mesService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `🔧 Produção retomada com sucesso na máquina ${p.codigoMaquina}!`,
+          mensagem: `Produção retomada com sucesso na máquina ${p.codigoMaquina}!`,
           tipo: 'success',
         },
       ],
@@ -491,8 +491,8 @@ export const mesService = {
         {
           mensagem:
             ativos.length > 0
-              ? `🕒 Fim de turno aplicado: ${ativos.length} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
-              : '🕒 Nenhum apontamento em aberto encontrado para fechamento de turno.',
+              ? `Fim de turno aplicado: ${ativos.length} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
+              : 'Nenhum apontamento em aberto encontrado para fechamento de turno.',
           tipo: ativos.length > 0 ? 'warning' : 'success',
         },
       ],
@@ -533,7 +533,7 @@ export const mesService = {
         ok: false,
         data: state,
         notifications: [
-          { mensagem: '⛔ Quantidades de peças boas e refugos não podem ser negativas.', tipo: 'error' },
+          { mensagem: 'Quantidades de peças boas e refugos não podem ser negativas.', tipo: 'error' },
         ],
         errorCode: 'MES_QTD_NEGATIVA',
       };
@@ -543,7 +543,7 @@ export const mesService = {
       return {
         ok: false,
         data: state,
-        notifications: [{ mensagem: '⚠️ Informe o motivo do refugo antes de aprovar.', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Informe o motivo do refugo antes de aprovar.', tipo: 'warning' }],
         errorCode: 'MES_REFUGO_SEM_MOTIVO',
       };
     }
@@ -589,7 +589,7 @@ export const mesService = {
           return {
             ok: false,
             data: state,
-            notifications: [{ mensagem: `⛔ ${lib.motivoBloqueio}`, tipo: 'error' }],
+            notifications: [{ mensagem: `${lib.motivoBloqueio}`, tipo: 'error' }],
             errorCode: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
           };
         }
@@ -612,7 +612,7 @@ export const mesService = {
             data: state,
             notifications: [
               {
-                mensagem: `⛔ Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
+                mensagem: `Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
                 tipo: 'error',
               },
             ],
@@ -627,7 +627,7 @@ export const mesService = {
             data: state,
             notifications: [
               {
-                mensagem: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
+                mensagem: `Quantidade aprovada (${totalAgora}) excede o saldo disponível (${limite.maximo} peças - ${limite.origem}).`,
                 tipo: 'error',
               },
             ],
@@ -735,7 +735,7 @@ export const mesService = {
 
     const notifications: ServiceNotification[] = [
       {
-        mensagem: `✅ Apontamento #${idApontamento} (OP ${ap.numOp}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
+        mensagem: `Apontamento #${idApontamento} (OP ${ap.numOp}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
         tipo: 'success',
       },
     ];
@@ -745,7 +745,7 @@ export const mesService = {
         .map((m) => `${fmtNum(m.qtd)} ${m.unidade} de ${m.nome}`)
         .join(', ');
       notifications.push({
-        mensagem: `📦 Backflush aplicado na aprovação: ${resumo}.`,
+        mensagem: `Backflush aplicado na aprovação: ${resumo}.`,
         tipo: 'success',
       });
       nextAudit = appendAuditEntry(
@@ -790,7 +790,7 @@ export const mesService = {
         data: state,
         notifications: [
           {
-            mensagem: '⚠️ Informe a justificativa do supervisor para rejeitar o apontamento.',
+            mensagem: 'Informe a justificativa do supervisor para rejeitar o apontamento.',
             tipo: 'warning',
           },
         ],
@@ -879,7 +879,7 @@ export const mesService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `❌ Apontamento #${idApontamento} rejeitado e registrado na auditoria.`,
+          mensagem: `Apontamento #${idApontamento} rejeitado e registrado na auditoria.`,
           tipo: 'warning',
         },
       ],

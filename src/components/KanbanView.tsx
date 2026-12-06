@@ -28,28 +28,28 @@ interface Props {
 const COLUNAS: { id: StatusOrdem; titulo: string; cor: string; borda: string; badge: string }[] = [
   {
     id: 'planejado',
-    titulo: '📅 Planejado',
+    titulo: 'Planejado',
     cor: 'bg-blue-50/60 dark:bg-blue-950/20',
     borda: 'border-blue-200 dark:border-blue-900',
     badge: 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-300',
   },
   {
     id: 'producao',
-    titulo: '🔄 Em Produção',
+    titulo: 'Em Produção',
     cor: 'bg-amber-50/60 dark:bg-amber-950/20',
     borda: 'border-amber-200 dark:border-amber-900',
     badge: 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300',
   },
   {
     id: 'teste',
-    titulo: '🔬 Teste Hidráulico',
+    titulo: 'Teste Hidráulico',
     cor: 'bg-purple-50/60 dark:bg-purple-950/20',
     borda: 'border-purple-200 dark:border-purple-900',
     badge: 'bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-300',
   },
   {
     id: 'concluido',
-    titulo: '✅ Concluído',
+    titulo: 'Concluído',
     cor: 'bg-emerald-50/60 dark:bg-emerald-950/20',
     borda: 'border-emerald-200 dark:border-emerald-900',
     badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-300',
@@ -92,7 +92,7 @@ export const KanbanView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>📋</span> Kanban de Produção
+            Kanban de Produção
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Acompanhe peças produzidas, saldo por operação e vínculo Pai/Filha entre OPs

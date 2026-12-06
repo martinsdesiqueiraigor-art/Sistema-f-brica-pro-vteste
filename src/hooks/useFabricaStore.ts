@@ -215,7 +215,7 @@ export const useFabricaStore = () => {
         setDb(snap);
         syncOperadorComUsuario(snap, user);
         setIsAuthenticated(true);
-        addNotificacao(`🔓 Bem-vindo(a), ${user.name}!`, 'success');
+        addNotificacao(`Bem-vindo(a), ${user.name}!`, 'success');
         return true;
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Falha na autenticação.');
@@ -240,7 +240,7 @@ export const useFabricaStore = () => {
         setDb(snap);
         syncOperadorComUsuario(snap, user);
         setIsAuthenticated(true);
-        addNotificacao(`🛡️ Administrador '${user.username}' configurado com sucesso!`, 'success');
+        addNotificacao(`Administrador '${user.username}' configurado com sucesso!`, 'success');
         return true;
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Falha ao configurar administrador.');
@@ -274,7 +274,7 @@ export const useFabricaStore = () => {
         const updatedUser = await apiClient.trocarMinhaSenha({ senhaAtual, novaSenha });
         authSession.updateUser(updatedUser);
         setUsuario(updatedUser);
-        addNotificacao('🔐 Senha alterada com sucesso!', 'success');
+        addNotificacao('Senha alterada com sucesso!', 'success');
         return true;
       } catch (err) {
         addNotificacao(err instanceof Error ? err.message : 'Erro ao alterar senha.', 'error');
@@ -345,7 +345,7 @@ export const useFabricaStore = () => {
       dbRef.current = loaded;
       setDb(loaded);
       setError(null);
-      addNotificacao('🔄 Dados sincronizados em tempo real!', 'success');
+      addNotificacao('Dados sincronizados em tempo real!', 'success');
     } catch {
       setError('Falha ao recarregar dados.');
       addNotificacao('Erro ao recarregar dados.', 'error');
@@ -817,7 +817,7 @@ export const useFabricaStore = () => {
       a.download = `backup_fabrica_pro_mes_${new Date().toISOString().split('T')[0]}.json`;
       a.click();
       URL.revokeObjectURL(url);
-      addNotificacao('💾 Backup do banco de dados completo exportado com sucesso!', 'success');
+      addNotificacao('Backup do banco de dados completo exportado com sucesso!', 'success');
     } catch {
       addNotificacao('Erro ao exportar backup', 'error');
     }
@@ -838,7 +838,7 @@ export const useFabricaStore = () => {
     solicitarConfirmacao({
       titulo: 'Restaurar Padrões de Fábrica',
       mensagem:
-        '⚠️ Deseja restaurar a base de dados padrão da fábrica? Todas as alterações atuais serão substituídas.',
+        'Deseja restaurar a base de dados padrão da fábrica? Todas as alterações atuais serão substituídas.',
       textoConfirmar: 'Restaurar Padrão',
       perigoso: true,
       onConfirm: async () => {

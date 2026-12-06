@@ -28,13 +28,13 @@ export const OrdensServicoView: React.FC<Props> = ({
   const getStatusBadge = (status: StatusOrdem) => {
     switch (status) {
       case 'producao':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">🔄 Em Produção</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Em Produção</span>;
       case 'teste':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">🔬 Teste</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">Teste</span>;
       case 'concluido':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">✅ Concluído</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">Concluído</span>;
       case 'planejado':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">📅 Planejado</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">Planejado</span>;
       case 'pendente':
         return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">⏳ Pendente</span>;
     }
@@ -46,7 +46,7 @@ export const OrdensServicoView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>📋</span> Ordens de Serviço (OS)
+            Ordens de Serviço (OS)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Acompanhamento comercial, vendas e pedidos de clientes

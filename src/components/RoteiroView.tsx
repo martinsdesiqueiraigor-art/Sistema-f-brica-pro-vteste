@@ -64,7 +64,7 @@ export const RoteiroView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🔄</span> Roteiro de Fabricação & Engenharia
+            Roteiro de Fabricação & Engenharia
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Estrutura de operações: Produto → Componentes → Operações e Centros de Trabalho
@@ -296,8 +296,7 @@ export const RoteiroView: React.FC<Props> = ({
                 {/* Header do Produto no Roteiro */}
                 <div className="p-4 bg-slate-50 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5">
-                    <span className="text-xl">📦</span>
-                    <div>
+                                        <div>
                       <h3 className="text-base font-extrabold text-slate-900 dark:text-slate-100">
                         {roteiro.produtoNome}
                       </h3>
@@ -348,8 +347,7 @@ export const RoteiroView: React.FC<Props> = ({
                         {/* Header do Componente */}
                         <div className="flex items-center justify-between">
                           <div className="flex items-center gap-2">
-                            <span className="text-amber-600 dark:text-amber-500 font-bold">🔩</span>
-                            <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
+                                                        <h4 className="text-xs font-extrabold text-slate-800 dark:text-slate-200 uppercase tracking-wide">
                               {comp.nome}
                             </h4>
                             <span className="text-[10px] px-2 py-0.5 rounded-full bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300 font-mono">

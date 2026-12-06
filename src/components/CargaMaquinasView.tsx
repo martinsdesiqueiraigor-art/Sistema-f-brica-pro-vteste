@@ -372,7 +372,7 @@ export const CargaMaquinasView: React.FC<Props> = ({
             }`}
           >
             <AlertTriangle className={`w-3.5 h-3.5 ${somenteGargalos ? 'text-white' : 'text-red-500'}`} />
-            <span>{somenteGargalos ? '🚨 Gargalos Ativos (>100%)' : 'Filtrar Gargalos (>100%)'}</span>
+            <span>{somenteGargalos ? 'Gargalos Ativos (>100%)' : 'Filtrar Gargalos (>100%)'}</span>
           </button>
         </div>
       </div>

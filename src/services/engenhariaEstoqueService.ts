@@ -52,7 +52,7 @@ export const engenhariaEstoqueService = {
         ok: true,
         data: nextState,
         notifications: [
-          { mensagem: `✏️ Produto "${dados.nome}" atualizado no catálogo!`, tipo: 'success' },
+          { mensagem: `Produto "${dados.nome}" atualizado no catálogo!`, tipo: 'success' },
         ],
       };
     }
@@ -83,7 +83,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Produto "${dados.nome}" cadastrado com sucesso!`, tipo: 'success' },
+        { mensagem: `Produto "${dados.nome}" cadastrado com sucesso!`, tipo: 'success' },
       ],
     };
   },
@@ -116,7 +116,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `🗑️ Produto "${prod.nome}" excluído do catálogo!`, tipo: 'warning' },
+        { mensagem: `Produto "${prod.nome}" excluído do catálogo!`, tipo: 'warning' },
       ],
     };
   },
@@ -169,7 +169,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Roteiro criado para "${produtoNome}"!`, tipo: 'success' },
+        { mensagem: `Roteiro criado para "${produtoNome}"!`, tipo: 'success' },
       ],
     };
   },
@@ -201,7 +201,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Componente "${nomeComponente}" adicionado ao roteiro!`, tipo: 'success' },
+        { mensagem: `Componente "${nomeComponente}" adicionado ao roteiro!`, tipo: 'success' },
       ],
     };
   },
@@ -259,7 +259,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `⚙️ Operação "${dados.titulo}" salva no roteiro!`, tipo: 'success' },
+        { mensagem: `Operação "${dados.titulo}" salva no roteiro!`, tipo: 'success' },
       ],
     };
   },
@@ -293,7 +293,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Operação excluída do roteiro!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Operação excluída do roteiro!', tipo: 'warning' }],
     };
   },
 
@@ -320,7 +320,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Componente excluído do roteiro!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Componente excluído do roteiro!', tipo: 'warning' }],
     };
   },
 
@@ -339,7 +339,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Roteiro do produto excluído!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Roteiro do produto excluído!', tipo: 'warning' }],
     };
   },
 
@@ -358,7 +358,7 @@ export const engenhariaEstoqueService = {
         ok: true,
         data: nextState,
         notifications: [
-          { mensagem: `✏️ Estrutura BoM de "${dados.nome}" atualizada!`, tipo: 'success' },
+          { mensagem: `Estrutura BoM de "${dados.nome}" atualizada!`, tipo: 'success' },
         ],
       };
     }
@@ -378,7 +378,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ BoM criada para "${dados.nome}"!`, tipo: 'success' },
+        { mensagem: `BoM criada para "${dados.nome}"!`, tipo: 'success' },
       ],
     };
   },
@@ -395,7 +395,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ BoM excluída!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'BoM excluída!', tipo: 'warning' }],
     };
   },
 
@@ -417,7 +417,7 @@ export const engenhariaEstoqueService = {
         ok: true,
         data: nextState,
         notifications: [
-          { mensagem: `✏️ Centro "${dados.nome}" atualizado!`, tipo: 'success' },
+          { mensagem: `Centro "${dados.nome}" atualizado!`, tipo: 'success' },
         ],
       };
     }
@@ -443,7 +443,7 @@ export const engenhariaEstoqueService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `✅ Novo centro "${dados.nome}" cadastrado com código ${codigoGerado}!`,
+          mensagem: `Novo centro "${dados.nome}" cadastrado com código ${codigoGerado}!`,
           tipo: 'success',
         },
       ],
@@ -462,7 +462,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Centro excluído!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Centro excluído!', tipo: 'warning' }],
     };
   },
 
@@ -485,7 +485,7 @@ export const engenhariaEstoqueService = {
       return {
         ok: true,
         data: nextState,
-        notifications: [{ mensagem: '✏️ Laudo de inspeção atualizado!', tipo: 'success' }],
+        notifications: [{ mensagem: 'Laudo de inspeção atualizado!', tipo: 'success' }],
       };
     }
 
@@ -506,7 +506,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Nova inspeção registrada (${dados.resultado})!`, tipo: 'success' },
+        { mensagem: `Nova inspeção registrada (${dados.resultado})!`, tipo: 'success' },
       ],
     };
   },
@@ -523,7 +523,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Inspeção excluída!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Inspeção excluída!', tipo: 'warning' }],
     };
   },
 
@@ -552,7 +552,7 @@ export const engenhariaEstoqueService = {
         ok: true,
         data: nextState,
         notifications: [
-          { mensagem: `✏️ Item "${dados.nome}" atualizado no estoque!`, tipo: 'success' },
+          { mensagem: `Item "${dados.nome}" atualizado no estoque!`, tipo: 'success' },
         ],
       };
     }
@@ -575,7 +575,7 @@ export const engenhariaEstoqueService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Material "${dados.nome}" adicionado ao almoxarifado!`, tipo: 'success' },
+        { mensagem: `Material "${dados.nome}" adicionado ao almoxarifado!`, tipo: 'success' },
       ],
     };
   },
@@ -636,7 +636,7 @@ export const engenhariaEstoqueService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `📊 ${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${fmtNum(quantidade)} ${mat!.unidade || 'un'} de "${mat!.nome}" registrada!`,
+          mensagem: `${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${fmtNum(quantidade)} ${mat!.unidade || 'un'} de "${mat!.nome}" registrada!`,
           tipo: 'success',
         },
       ],
@@ -655,7 +655,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Material excluído!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Material excluído!', tipo: 'warning' }],
     };
   },
 
@@ -669,7 +669,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: '🗑️ Histórico de auditoria limpo!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Histórico de auditoria limpo!', tipo: 'warning' }],
     };
   },
 
@@ -724,14 +724,14 @@ export const engenhariaEstoqueService = {
       return {
         ok: true,
         data: nextState,
-        notifications: [{ mensagem: '🎉 Backup importado com sucesso!', tipo: 'success' }],
+        notifications: [{ mensagem: 'Backup importado com sucesso!', tipo: 'success' }],
       };
     } catch {
       return {
         ok: false,
         data: state,
         notifications: [
-          { mensagem: '❌ Arquivo de backup inválido ou corrompido!', tipo: 'error' },
+          { mensagem: 'Arquivo de backup inválido ou corrompido!', tipo: 'error' },
         ],
         errorCode: 'BACKUP_INVALIDO',
       };
@@ -762,7 +762,7 @@ export const engenhariaEstoqueService = {
       data: nextState,
       notifications: [
         {
-          mensagem: '🔄 Dados restaurados para os valores padrão de fábrica!',
+          mensagem: 'Dados restaurados para os valores padrão de fábrica!',
           tipo: 'warning',
         },
       ],
@@ -864,7 +864,7 @@ export const engenhariaEstoqueService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `📐 Desenho "${nomeArquivo}" anexado com sucesso a ${prod.nome}!`,
+          mensagem: `Desenho "${nomeArquivo}" anexado com sucesso a ${prod.nome}!`,
           tipo: 'success',
         },
       ],
@@ -899,7 +899,7 @@ export const engenhariaEstoqueService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: `🗑️ Desenho "${alvo.nomeArquivo}" removido.`, tipo: 'warning' }],
+      notifications: [{ mensagem: `Desenho "${alvo.nomeArquivo}" removido.`, tipo: 'warning' }],
     };
   },
 
@@ -997,7 +997,7 @@ export const engenhariaEstoqueService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `⚙️ Parâmetros atualizados: Fim de Turno ${fimTurno} | Meta OEE ${oeeMetaPadrao}% | Retenção ${retencaoBackupDias}d.`,
+          mensagem: `Parâmetros atualizados: Fim de Turno ${fimTurno} | Meta OEE ${oeeMetaPadrao}% | Retenção ${retencaoBackupDias}d.`,
           tipo: 'success',
         },
       ],

@@ -381,7 +381,7 @@ export const validarInicioProducao = ({
   if (maquinaParada) {
     return {
       ok: false,
-      mensagem: `⛔ Máquina ${codigoMaquina} está parada no momento por: ${maquinaParada.motivo}! Retome a máquina antes de apontar.`,
+      mensagem: `Máquina ${codigoMaquina} está parada no momento por: ${maquinaParada.motivo}! Retome a máquina antes de apontar.`,
     };
   }
 
@@ -391,7 +391,7 @@ export const validarInicioProducao = ({
   if (maquinaOcupada) {
     return {
       ok: false,
-      mensagem: `⛔ Máquina ${codigoMaquina} já está ocupada na OP ${maquinaOcupada.numOp} (Etapa ${maquinaOcupada.numeroEtapa} - Operador: ${maquinaOcupada.operadorNome})!`,
+      mensagem: `Máquina ${codigoMaquina} já está ocupada na OP ${maquinaOcupada.numOp} (Etapa ${maquinaOcupada.numeroEtapa} - Operador: ${maquinaOcupada.operadorNome})!`,
     };
   }
 
@@ -421,7 +421,7 @@ export const validarInicioProducao = ({
   if (etapaAtual.statusExecucao === 'Concluída' || etapaAtual.saldoResidual <= 0) {
     return {
       ok: false,
-      mensagem: `⛔ A Etapa ${numeroEtapa} (${etapaAtual.descricaoEtapa}) já está 100% concluída com saldo residual zero!`,
+      mensagem: `A Etapa ${numeroEtapa} (${etapaAtual.descricaoEtapa}) já está 100% concluída com saldo residual zero!`,
     };
   }
 
@@ -431,7 +431,7 @@ export const validarInicioProducao = ({
       if (!liberacao.liberada) {
         return {
           ok: false,
-          mensagem: `⛔ ${liberacao.motivoBloqueio}`,
+          mensagem: `${liberacao.motivoBloqueio}`,
         };
       }
       if (liberacao.modo === 'jogo_completo') {
@@ -447,7 +447,7 @@ export const validarInicioProducao = ({
         if (liberacao.qtdJogosLiberados <= jaApontadoEtapa) {
           return {
             ok: false,
-            mensagem: `⛔ Montagem bloqueada: você já apontou ${jaApontadoEtapa} cj nesta etapa e há ${liberacao.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
+            mensagem: `Montagem bloqueada: você já apontou ${jaApontadoEtapa} cj nesta etapa e há ${liberacao.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
           };
         }
       }
@@ -459,7 +459,7 @@ export const validarInicioProducao = ({
     if (etapaAnterior.statusExecucao === 'Pendente') {
       return {
         ok: false,
-        mensagem: `⛔ Etapa ${numeroEtapa} Bloqueada: A Etapa anterior ${etapaAnterior.numeroEtapa} (${etapaAnterior.descricaoEtapa}) ainda está 'Pendente'. Inicie a etapa anterior antes de iniciar esta etapa!`,
+        mensagem: `Etapa ${numeroEtapa} Bloqueada: A Etapa anterior ${etapaAnterior.numeroEtapa} (${etapaAnterior.descricaoEtapa}) ainda está 'Pendente'. Inicie a etapa anterior antes de iniciar esta etapa!`,
       };
     }
   }
@@ -497,7 +497,7 @@ export const validarFechamentoApontamento = ({
     return {
       ok: false,
       nivel: 'error',
-      mensagem: '⛔ Quantidades de peças boas e refugos não podem ser negativas.',
+      mensagem: 'Quantidades de peças boas e refugos não podem ser negativas.',
     };
   }
 
@@ -505,7 +505,7 @@ export const validarFechamentoApontamento = ({
     return {
       ok: false,
       nivel: 'warning',
-      mensagem: '⚠️ Motivo do refugo é obrigatório para garantir o controle de qualidade e rastreabilidade.',
+      mensagem: 'Motivo do refugo é obrigatório para garantir o controle de qualidade e rastreabilidade.',
     };
   }
 
@@ -520,7 +520,7 @@ export const validarFechamentoApontamento = ({
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ ${liberacao.motivoBloqueio}`,
+        mensagem: `${liberacao.motivoBloqueio}`,
       };
     }
   }
@@ -545,7 +545,7 @@ export const validarFechamentoApontamento = ({
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
+        mensagem: `Quantidade de peças boas (${qtdBoas}) excede o saldo restante da OP (${maxBoasPermitidas} peças).`,
       };
     }
   } else if (etapaAtual) {
@@ -556,7 +556,7 @@ export const validarFechamentoApontamento = ({
       return {
         ok: false,
         nivel: 'error',
-        mensagem: `⛔ Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) ultrapassa o limite disponível (${limite.maximo} peças - ${limite.origem}).`,
+        mensagem: `Apontamento Bloqueado: Quantidade informada (${totalApontandoAgora}) ultrapassa o limite disponível (${limite.maximo} peças - ${limite.origem}).`,
       };
     }
   }

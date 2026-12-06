@@ -1,4 +1,4 @@
-# 🏭 Sistema Fábrica PRO — MES & PCP Integrado
+# Casillas Fábrica — MES & PCP Integrado
 
 Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrado ao **Chão de Fábrica (MES — Manufacturing Execution System)**, projetado para operar em rede local (LAN On-Premise) em indústrias mecânicas e hidráulicas (cilindros hidráulicos, eixos, blocos e conjuntos usinados).
 
@@ -56,8 +56,8 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 ## 🛠️ Stack Tecnológica
 
 - **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Motion (`motion/react`), Lucide React, `html5-qrcode`, `qrcode`, `jsPDF` + `jspdf-autotable`.
-- **Gateway / Dev Server**: Node.js + Express (`server.ts`, porta `3000`) com proxy para `/api/*` e SSE.
-- **Backend On-Premise**: Python 3.11+, Flask, SQLite 3 (`WAL mode` + `foreign_keys = ON`), PyJWT / Werkzeug Security, Waitress (Windows) / Gunicorn (Linux).
+- **Servidor principal**: Node.js 22.13+ + Express (`server.ts`, porta `3000`) com API REST, SSE e SQLite nativo (`node:sqlite`) em `server/`. É o backend usado por `npm run dev` e `npm run start`.
+- **Backend alternativo (opcional, em `backend/`)**: Python 3.11+, Flask, SQLite 3 (`WAL mode` + `foreign_keys = ON`), PyJWT / Werkzeug Security, Waitress (Windows) / Gunicorn (Linux).
 
 ---
 
@@ -96,29 +96,34 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 ## 🚀 Como Executar
 
 ### 1. Pré-requisitos
-- **Node.js** 18+ e **npm** (ou **bun**)
-- **Python** 3.11+
+- **Node.js 22.13 ou mais novo** (o servidor usa o SQLite nativo do Node, `node:sqlite`). No Windows, use o instalador LTS de nodejs.org.
+- Python **não** é necessário para rodar o sistema. Ele só é usado pelo backend alternativo em `backend/`.
 
-### 2. Desenvolvimento (Frontend + Backend)
+### 2. Rodar o sistema
 ```bash
-# Instalar dependências Node
 npm install
 
-# Configurar ambiente Python do backend On-Premise
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r backend/requirements.txt
+# opcional, mas recomendado: copie .env.example para .env e defina JWT_SECRET
+# (sem ele, todos precisam entrar de novo sempre que o servidor reiniciar)
 
-# Iniciar o servidor completo na porta 3000
+# desenvolvimento (recarrega ao editar)
 npm run dev
+
+# produção (rede local da fábrica)
+npm run build
+npm run start
 ```
+
+Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administrador. Outros computadores e tablets da rede acessam por `http://IP-do-servidor:3000`.
+
+**Sem instalar nada:** `public/sistema_fabrica_pro.html` abre direto no navegador (inclusive no celular) em modo offline, com dados de exemplo salvos no próprio navegador.
 
 ### 3. Scripts Disponíveis (`package.json`)
 
 | Comando | Descrição |
 | :--- | :--- |
-| `npm run dev` | Inicia o servidor Express + Vite + proxy para o backend Flask na porta `3000` |
-| `npm run start` | Inicia o servidor Node em produção (`server.ts`) |
+| `npm run dev` | Inicia o servidor Express + Vite (API, SSE e SQLite) na porta `3000` |
+| `npm run start` | Inicia o servidor em modo produção, servindo a pasta `dist/` (rode `npm run build` antes) |
 | `npm run lint` | Verifica tipagem TypeScript (`tsc --noEmit`) |
 | `npm run build` | Gera o build de produção (`vite build && node scripts/build-single-html.cjs`) |
 | `npm run preview` | Visualiza o build localmente |

@@ -28,7 +28,7 @@ export const ModalNovoRoteiroProduto: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>📦</span> Vincular Produto ao Roteiro
+            Vincular Produto ao Roteiro
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -109,7 +109,7 @@ export const ModalNovoComponente: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>🔩</span> Novo Componente no Roteiro
+            Novo Componente no Roteiro
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -251,7 +251,7 @@ export const ModalNovaOperacao: React.FC<{
       <div className="w-full max-w-lg bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>⚙️</span> {operacaoEdit ? 'Editar Operação' : 'Nova Operação no Roteiro'}
+            {operacaoEdit ? 'Editar Operação' : 'Nova Operação no Roteiro'}
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />

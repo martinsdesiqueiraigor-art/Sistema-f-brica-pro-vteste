@@ -185,7 +185,7 @@ export const ModalNovaBom: React.FC<{
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h2 className="text-lg font-bold flex items-center gap-2">
-              <span>📐</span> {bomParaEditar ? 'Editar Estrutura & Medidas (BoM)' : 'Nova Estrutura de Produto & Medidas (BoM)'}
+              {bomParaEditar ? 'Editar Estrutura & Medidas (BoM)' : 'Nova Estrutura de Produto & Medidas (BoM)'}
             </h2>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
               Defina as medidas das peças em barras/tubos (calculado em metros) e as quantidades exatas dos insumos
@@ -371,7 +371,7 @@ export const ModalNovaBom: React.FC<{
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1">
                       <span className="text-[11px] font-mono text-amber-700 dark:text-amber-400 font-semibold">
-                        📐 Cálculo em Metros: ({medidaMm}mm + {perdaCorteMm}mm) × {qtdPecasPorProduto} ÷ 1000 ={' '}
+                        Cálculo em Metros: ({medidaMm}mm + {perdaCorteMm}mm) × {qtdPecasPorProduto} ÷ 1000 ={' '}
                         <strong>{metrosCalculadosUnitario.toLocaleString('pt-BR', { minimumFractionDigits: 3, maximumFractionDigits: 3 })} m/un</strong>
                       </span>
                       <button
@@ -525,7 +525,7 @@ export const ModalNovoCentro: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>🔧</span> {centroParaEditar ? 'Editar Centro' : 'Novo Centro de Trabalho'}
+            {centroParaEditar ? 'Editar Centro' : 'Novo Centro de Trabalho'}
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -676,7 +676,7 @@ export const ModalNovaInspecao: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>✅</span> {inspecaoParaEditar ? 'Editar Inspeção' : 'Nova Inspeção de Qualidade'}
+            {inspecaoParaEditar ? 'Editar Inspeção' : 'Nova Inspeção de Qualidade'}
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -746,8 +746,8 @@ export const ModalNovaInspecao: React.FC<{
                 onChange={(e) => setResultado(e.target.value as any)}
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-semibold"
               >
-                <option value="aprovado">✅ Aprovado</option>
-                <option value="reprovado">❌ Reprovado</option>
+                <option value="aprovado">Aprovado</option>
+                <option value="reprovado">Reprovado</option>
                 <option value="pendente">⏳ Pendente</option>
               </select>
             </div>
@@ -839,7 +839,7 @@ export const ModalNovoMaterial: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>📦</span> {materialParaEditar ? 'Editar Item no Estoque' : 'Novo Item no Estoque'}
+            {materialParaEditar ? 'Editar Item no Estoque' : 'Novo Item no Estoque'}
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -1026,7 +1026,7 @@ export const ModalMovimentacao: React.FC<{
       <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-slate-800 p-6 text-slate-800 dark:text-slate-100">
         <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
           <h2 className="text-lg font-bold flex items-center gap-2">
-            <span>📊</span> Movimentação de Estoque
+            Movimentação de Estoque
           </h2>
           <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200">
             <X className="w-5 h-5" />
@@ -1088,8 +1088,8 @@ export const ModalMovimentacao: React.FC<{
                 onChange={(e) => setTipo(e.target.value as 'entrada' | 'saida')}
                 className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-semibold"
               >
-                <option value="entrada">📥 Entrada (Compra/Produzido)</option>
-                <option value="saida">📤 Saída (Consumo/Envio)</option>
+                <option value="entrada">Entrada (Compra/Produzido)</option>
+                <option value="saida">Saída (Consumo/Envio)</option>
               </select>
             </div>
 

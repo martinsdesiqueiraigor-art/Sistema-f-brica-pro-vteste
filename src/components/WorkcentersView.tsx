@@ -73,7 +73,7 @@ export const WorkcentersView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🔧</span> Postos de Trabalho & Máquinas (MES)
+            Postos de Trabalho & Máquinas (MES)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Disponibilidade em horas/dia e capacidade dinâmica de peças/dia calculada pelo tempo de ciclo da peça
@@ -225,7 +225,7 @@ export const WorkcentersView: React.FC<Props> = ({
 
                 {paradaAtiva && (
                   <div className="mt-2 p-2 rounded bg-red-100 dark:bg-red-950/60 text-[11px] text-red-800 dark:text-red-200 font-medium">
-                    🚨 <strong>Motivo da parada:</strong> {paradaAtiva.motivo}
+                    <strong>Motivo da parada:</strong> {paradaAtiva.motivo}
                   </div>
                 )}
 
@@ -304,9 +304,9 @@ export const WorkcentersView: React.FC<Props> = ({
                     onChange={(e) => onAlternarStatus(c.id, e.target.value as any)}
                     className="text-[11px] p-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300"
                   >
-                    <option value="Ativa">🟢 Ativa</option>
-                    <option value="Parada">🔴 Parada</option>
-                    <option value="Manutenção">🟡 Manutenção</option>
+                    <option value="Ativa">Ativa</option>
+                    <option value="Parada">Parada</option>
+                    <option value="Manutenção">Manutenção</option>
                   </select>
                 ) : <span />}
 

@@ -22,7 +22,7 @@ export const BomView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>📐</span> Estruturas de Produto (BoM - Bill of Materials)
+            Estruturas de Produto (BoM - Bill of Materials)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Lista técnica de componentes, subconjuntos e matérias-primas por produto
@@ -83,8 +83,7 @@ export const BomView: React.FC<Props> = ({
               >
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
                   <div className="flex items-center gap-2">
-                    <span className="text-lg">🔩</span>
-                    <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{bom.nome}</h3>
+                                        <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100">{bom.nome}</h3>
                   </div>
                   <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
                     {bom.itens && bom.itens.length > 0 ? bom.itens.length : bom.componentes.length} itens
@@ -111,7 +110,7 @@ export const BomView: React.FC<Props> = ({
               {/* Árvore de Componentes e Medidas */}
               <div className="py-2.5 px-3 bg-slate-50 dark:bg-slate-800/50 rounded-lg font-mono text-xs text-slate-700 dark:text-slate-300 space-y-1.5">
                 <div className="font-bold text-amber-700 dark:text-amber-400">
-                  📦 {bom.nome} (1 unidade montada)
+                  {bom.nome} (1 unidade montada)
                 </div>
                 {bom.itens && bom.itens.length > 0 ? (
                   bom.itens.map((item, i) => {
@@ -123,7 +122,6 @@ export const BomView: React.FC<Props> = ({
                       >
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className="text-slate-400">├──</span>
-                          <span>{isSubproduto ? '⚙️' : item.tipoConsumo === 'linear_metros' ? '📏' : '🔩'}</span>
                           {isSubproduto ? (
                             <span className="text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300 shrink-0">
                               OP Filha · Semiacabado
@@ -160,7 +158,7 @@ export const BomView: React.FC<Props> = ({
                   bom.componentes.map((c, i) => (
                     <div key={i} className="pl-4 text-slate-600 dark:text-slate-400 flex items-center gap-1.5">
                       <span className="text-slate-400">├──</span>
-                      <span>🔩 {c}</span>
+                      <span>{c}</span>
                     </div>
                   ))
                 )}
