@@ -58,7 +58,6 @@ import {
   ModalNovoMaterial,
   ModalMovimentacao,
 } from './components/modals/ModalOutros';
-import { GoogleDriveModal } from './components/modals/GoogleDriveModal';
 
 import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
 import { CasillasSimbolo } from './components/brand/CasillasLogo';
@@ -78,7 +77,6 @@ export default function App() {
   }, []);
 
   // Estados dos Modais
-  const [googleDriveModalOpen, setGoogleDriveModalOpen] = useState(false);
   const [modalNovaOrdemOpen, setModalNovaOrdemOpen] = useState(false);
   const [ordemParaEditar, setOrdemParaEditar] = useState<OrdemProducao | null>(null);
 
@@ -207,7 +205,6 @@ export default function App() {
           }
         }}
         onAbrirAjuda={() => setPaginaAtiva('manual')}
-        onAbrirGoogleDrive={() => setGoogleDriveModalOpen(true)}
         onNavegar={setPaginaAtiva}
         paradasAtivasCount={paradasAtivasCount}
         paginaAtiva={paginaAtiva}
@@ -590,7 +587,6 @@ export default function App() {
                 onNotify={store.addNotificacao}
                 onNavegar={setPaginaAtiva}
                 onExportarJsonOffline={store.handleBackup}
-                onAbrirGoogleDrive={() => setGoogleDriveModalOpen(true)}
               />
             )}
 
@@ -753,11 +749,6 @@ export default function App() {
         onMovimentar={store.handleMovimentarEstoque}
       />
 
-      <GoogleDriveModal
-        isOpen={googleDriveModalOpen}
-        onClose={() => setGoogleDriveModalOpen(false)}
-        onNotify={store.addNotificacao}
-      />
     </div>
   );
 }

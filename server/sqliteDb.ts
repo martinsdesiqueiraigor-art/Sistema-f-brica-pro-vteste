@@ -20,7 +20,7 @@ const DATA_DIR = path.resolve(process.env.FABRICA_DATA_DIR || path.resolve(proce
 export const DB_PATH = path.resolve(DATA_DIR, 'fabrica_pro.db');
 export const BACKUPS_DIR = path.resolve(DATA_DIR, 'backups');
 export const UPLOADS_DESENHOS_ROOT = path.resolve(DATA_DIR, 'uploads', 'desenhos');
-const SCHEMA_PATH = path.resolve(process.cwd(), 'backend', 'schema.sql');
+const SCHEMA_PATH = path.resolve(process.cwd(), 'server', 'schema.sql');
 
 if (!DB_PATH.startsWith(DATA_DIR + path.sep)) {
   throw new Error('Caminho de banco de dados inválido.');

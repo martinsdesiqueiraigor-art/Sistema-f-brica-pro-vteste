@@ -50,7 +50,7 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 - **Dashboard Geral (`DashboardView`)** com cálculo de **OEE Global** (Disponibilidade × Performance × Qualidade) contra meta configurável, resumo de OPs, paradas e alertas de estoque mínimo.
 - **Carga de Máquinas & Linha do Tempo APS (`CargaMaquinasView`)**: matriz diária de capacidade por máquina, detecção de gargalos (`>100%`), simulação de **Nivelamento Finito**, **Gantt agrupado OP Pai/Filhas**, reagendamento inline e exportação CSV/Excel/PDF.
 - **Relatórios Gerenciais (`RelatoriosView`)**: **OEE por Máquina**, **Pareto 80/20 de Paradas** (gráfico SVG + tabela), **Aging de OPs** e **Produtividade por Operador**, com exportação **CSV**, **Excel (.xls)** e **PDF**.
-- **Saúde do Sistema, Backups & Nuvem Google Drive (`SaudeSistemaView`, `HistoricoView`, `GoogleDriveModal`)**: monitoramento de `.db` + WAL, alerta > 24h sem backup, execução e download de backups físicos `.db` com retenção configurável, sincronização e armazenamento em nuvem no **Google Drive (Google Workspace)** e consulta paginada/filtrável de apontamentos MES + auditoria.
+- **Saúde do Sistema e Backups (`SaudeSistemaView`, `HistoricoView`)**: monitoramento de `.db` + WAL, alerta > 24h sem backup, execução e download de backups físicos `.db` com retenção configurável e consulta paginada/filtrável de apontamentos MES + auditoria.
 - **Quadro Kanban (`KanbanView`)**, **Ordens de Produção (`ProducaoView`)**, **Ordens de Serviço (`OrdensServicoView`)**, **Postos & Máquinas (`WorkcentersView` com `horas/dia` e simulador)**, **Produtos (`ProdutosView`)**, **Qualidade (`QualidadeView`)**, **Manual Operacional (`ManualView`)** e **Administração/Backup (`ConfigView`)**.
 - Autenticação real com **JWT + RBAC**, bloqueio por tentativas inválidas, reset/troca obrigatória de senha e logs *append-only* no SQLite.
 
@@ -60,21 +60,12 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 
 - **Frontend**: React 19, TypeScript, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Motion (`motion/react`), Lucide React, `html5-qrcode`, `qrcode`, `jsPDF` + `jspdf-autotable`.
 - **Servidor principal**: Node.js 22.13+ + Express (`server.ts`, porta `3000`) com API REST, SSE e SQLite nativo (`node:sqlite`) em `server/`. É o backend usado por `npm run dev` e `npm run start`.
-- **Backend alternativo (opcional, em `backend/`)**: Python 3.11+, Flask, SQLite 3 (`WAL mode` + `foreign_keys = ON`), PyJWT / Werkzeug Security, Waitress (Windows) / Gunicorn (Linux).
 
 ---
 
 ## 📁 Estrutura do Projeto
 
 ```text
-├── backend/                     # Versão antiga em Python/Flask (não usada pelos comandos npm)
-│   ├── app.py                   # API REST Flask, rotas SSE (/api/v1/stream/andon) e auth
-│   ├── auth.py                  # JWT + PBKDF2/scrypt + RBAC + login rápido por crachá
-│   ├── db.py                    # Conexão SQLite WAL, seed inicial e transações BEGIN IMMEDIATE
-│   ├── domain_rules.py          # Regras MES e backflush validadas no servidor
-│   ├── schema.sql               # DDL relacional SQLite
-│   ├── requirements.txt
-│   └── README_ON_PREMISE.md
 ├── docs/
 │   ├── 01_plano_mestre.md       # Plano Mestre: fases, estado e próximas etapas
 │   ├── 02_arquitetura.md        # Arquitetura atual e evoluções planejadas
@@ -84,7 +75,7 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 │   ├── 06_como_testar.md        # Como testar: celular, testes automáticos, PC
 │   └── 07_dados_exemplo.md      # Dados de exemplo: Cilindro CH-100x60
 ├── server.ts                    # Servidor Express + Vite dev middleware (porta 3000)
-├── server/                      # API: routes.ts, auth.ts (JWT/RBAC), sqliteDb.ts (banco e seed)
+├── server/                      # API: routes.ts, auth.ts (JWT/RBAC), sqliteDb.ts (banco e seed), schema.sql
 ├── package.json
 └── src/
     ├── App.tsx                  # Orquestração de views, modais e sessão
@@ -103,7 +94,7 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 
 ### 1. Pré-requisitos
 - **Node.js 22.13 ou mais novo** (o servidor usa o SQLite nativo do Node, `node:sqlite`). No Windows, use o instalador LTS de nodejs.org.
-- Python **não** é necessário para rodar o sistema. Ele só é usado pelo backend alternativo em `backend/`.
+- Python **não** é necessário.
 
 ### 2. Rodar o sistema
 ```bash
@@ -137,4 +128,3 @@ Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administr
 
 Antes de cada PR rode `npm run lint`, `npm test` e `npm run build`. O GitHub roda os mesmos três a cada PR (`.github/workflows/ci.yml`).
 
-> `backend/README_ON_PREMISE.md` descreve a implantação do backend antigo em Python (Waitress/Gunicorn). Para o sistema atual, use `npm run build` + `npm run start` no servidor da fábrica.

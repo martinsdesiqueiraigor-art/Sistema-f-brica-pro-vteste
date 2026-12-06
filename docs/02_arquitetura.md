@@ -32,7 +32,7 @@
 - **QR Code & Impressão**: `html5-qrcode` (leitura por câmera), `qrcode` (geração SVG/Canvas), leitura global USB HID via `useBarcodeHidScanner.ts`, e `jspdf` / `jspdf-autotable` para exportação PDF.
 - **Servidor e API**: `server.ts` (Express na porta `3000`) + `server/` (rotas, autenticação e banco `node:sqlite`). Rodado com `tsx` (`npm run dev` / `npm run start`).
 - **Build**: `vite build && node scripts/build-single-html.cjs`. O segundo passo regrava `public/sistema_fabrica_pro.html` (versão offline que abre sem servidor, com dados de exemplo no navegador).
-- **Backend antigo (`backend/`, Python/Flask)**: versão alternativa das mesmas rotas, mantida só como referência. Não é usada pelos comandos do projeto e pode ficar desatualizada.
+- **Schema do banco**: `server/schema.sql` (tabelas base) + migrações em `ensureSchemaMigrations` (`server/sqliteDb.ts`). O backend antigo em Python (`backend/`) foi removido em dezembro/2026.
 
 ---
 
@@ -66,7 +66,6 @@
 | **MES, Andon & Turno** | `POST /apontamentos/iniciar`, `POST /apontamentos/:id/fechar`, `POST /apontamentos/fechamento-turno`, `POST /validacao/:id/aprovar\|rejeitar`, `POST /paradas`, `POST /paradas/:id/retomar` | Valida parada/ocupação/fluxo contínuo/teto produtivo, comentário obrigatório em paradas `>= X min`, fechamento automático de turno, fila de validação, backflush e acabados. |
 | **Relatórios & Histórico (Fase 6)** | `GET /apontamentos/historico`, `GET /relatorios/{oee-maquinas,pareto-paradas,aging-ops,produtividade}` | Histórico global paginado/filtrável e indicadores D×P×Q, Pareto 80/20, Aging de OPs e produtividade por operador. |
 | **Qualidade, Saúde & Sistema** | `CRUD /inspecoes`, `GET /auditoria`, `PUT /sistema/parametros`, `GET /sistema/saude`, `POST /sistema/backup-automatico`, `GET /sistema/backups/:id/download`, `POST /sistema/restore`, `GET /stream/andon` | Auditoria *append-only*, parâmetros (`fimTurno`, `comentarioParadaMin`, `oeeMetaPadrao`, `retencaoBackupDias`), backups físicos `.db` via WAL checkpoint com política de retenção e SSE. |
-| **Google Drive Cloud Storage** | Client-Side (`GoogleDriveModal`, `googleDriveService`) | Autenticação via Google Workspace OAuth / Firebase Auth, upload/download de backups físicos `.db` e desenhos técnicos diretamente para pasta dedicada `Sistema Fabrica PRO` no Google Drive. |
 
 ### Extensões de Arquitetura Planejadas
 - **Testes e CI (próximas etapas)**: testes de domínio e de API rodando no GitHub Actions a cada PR.
