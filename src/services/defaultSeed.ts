@@ -1,8 +1,16 @@
+/**
+ * Dados de exemplo: Cilindro Hidráulico CH-100x60 (docs/07_dados_exemplo.md).
+ *
+ * Números plausíveis, NÃO reais, para testes e demonstração.
+ * Fonte única: usada pelo modo offline (navegador) e pelo seed do servidor
+ * (server/sqliteDb.ts -> seedInitialData).
+ */
 import {
   ApontamentoMES,
   BoM,
   CentroTrabalho,
   InspecaoQualidade,
+  ItemBoM,
   LogAuditoria,
   MaterialEstoque,
   OperadorMES,
@@ -12,10 +20,15 @@ import {
   Produto,
   RoteiroProduto,
 } from '../types';
+import { calcularReservasOp, explodirNecessidadesBomMultinivel } from '../domain/estoque';
+import { gerarEtapasDaOp } from '../domain/mes';
+import { round3 } from '../domain/formatters';
+import { idOpFilha } from '../domain/numeracao';
 
 const hoje = new Date().toISOString().split('T')[0];
-const d4 = new Date(Date.now() + 86400000 * 4).toISOString().split('T')[0];
 const d5 = new Date(Date.now() + 86400000 * 5).toISOString().split('T')[0];
+
+const NOME_CILINDRO = 'Cilindro Hidráulico CH-100x60';
 
 export const OPERADORES_INICIAIS: OperadorMES[] = [
   { matricula: '1024', nome: 'Carlos Silva', turno: 'Turno A', ativo: true },
@@ -25,1037 +38,351 @@ export const OPERADORES_INICIAIS: OperadorMES[] = [
   { matricula: '1028', nome: 'Mariana Costa', turno: 'Turno C', ativo: true },
 ];
 
+// ---------------------------------------------------------------------------
+// Produtos (desenho = família 001 . tipo . número)
+// ---------------------------------------------------------------------------
+const semi = (
+  id: number,
+  nome: string,
+  codigo: string,
+  numeroDesenho: string,
+  spec: string
+): Produto => ({ id, nome, codigo, numeroDesenho, categoria: 'Cilindros · Componentes', tipoItem: 'semiacabado', spec, ativo: true });
+
 export const PRODUTOS_INICIAIS: Produto[] = [
   {
     id: 1,
-    nome: 'Cilindro Hidráulico CH-100',
-    codigo: 'CH-100',
-    numeroDesenho: 'DES-100',
+    nome: NOME_CILINDRO,
+    codigo: 'CH-100x60',
+    numeroDesenho: '001.000.001',
     categoria: 'Cilindros Hidráulicos',
     tipoItem: 'acabado',
-    spec: 'Conjunto Montado: Camisa Usinada + Haste Cromada + Êmbolo\nPressão Trabalho: 250 bar',
+    spec: 'Dados de exemplo · Camisa Ø100 · Haste Ø60 · Curso aprox. 500 mm · Teste a 1,5x a pressão nominal',
     ativo: true,
   },
-  {
-    id: 2,
-    nome: 'Eixo Haste Especial Ø50mm',
-    codigo: 'EH-050',
-    numeroDesenho: 'DES-050',
-    categoria: 'Componentes',
-    tipoItem: 'acabado',
-    spec: 'Material: Barra Cromada SAE 1045 Ø50mm\nComprimento de Corte: 1200mm\nTolerância Retífica: h7 (±0,01mm)',
-    ativo: true,
-  },
-  {
-    id: 3,
-    nome: 'Bloco Hidráulico 4 Vias',
-    codigo: 'BH-400',
-    numeroDesenho: 'DES-400',
-    categoria: 'Hidráulica',
-    tipoItem: 'acabado',
-    spec: 'Material: Tarugo Aço Nodular GGG40 150x150mm\nComprimento de Corte: 205mm\nPressão Máxima: 350 bar\nPórticos: 4x SAE 3/4" JIC',
-    ativo: true,
-  },
-  {
-    id: 4,
-    nome: 'Camisa Usinada CH-100',
-    codigo: 'CM-100',
-    numeroDesenho: 'DES-100-CM',
-    categoria: 'Semiacabados',
-    tipoItem: 'semiacabado',
-    spec: 'Subcomponente do CH-100 · Tubo Mecânico Seamless ST52 Ø120mm · Corte 850mm (+5mm) · Mandrilamento H8',
-    ativo: true,
-  },
-  {
-    id: 5,
-    nome: 'Haste Cromada CH-100',
-    codigo: 'HC-100',
-    numeroDesenho: 'DES-100-HC',
-    categoria: 'Semiacabados',
-    tipoItem: 'semiacabado',
-    spec: 'Subcomponente do CH-100 · Barra Cromada SAE 1045 Ø50mm · Corte 920mm (+5mm) · Retífica h7',
-    ativo: true,
-  },
-  {
-    id: 6,
-    nome: 'Êmbolo / Pistão CH-100',
-    codigo: 'EM-100',
-    numeroDesenho: 'DES-100-EM',
-    categoria: 'Semiacabados',
-    tipoItem: 'semiacabado',
-    spec: 'Subcomponente do CH-100 · Barra Redonda SAE 1045 Ø100mm · Corte 85mm (+5mm) · Canais CNC',
-    ativo: true,
-  },
+  semi(2, 'Camisa Ø100 x 760 (CH-100x60)', 'CAM-100', '001.001.001', 'Tubo ST52 Ø121 x Ø95 · Corte 780 mm · Acabado Ø120 x Ø100 x 760 mm · Brunido Ra 0,4–0,8 µm'),
+  semi(3, 'Haste Ø60 x 830 (CH-100x60)', 'HAS-060', '001.002.001', 'Barra C45 Ø65 · Corte 850 mm · Acabado Ø60 x 830 mm · Temperada e cromada'),
+  semi(4, 'Pistão Ø100 (CH-100x60)', 'PIS-100', '001.003.001', 'Barra C45 Ø110 · Corte 85 mm · Acabado Ø100 x 80 mm'),
+  semi(5, 'Tampa dianteira (guia) Ø120 (CH-100x60)', 'TAD-120', '001.004.001', 'Barra C45 Ø130 · Corte 85 mm · Acabado Ø120 x 80 mm · Furo passante Ø60,5'),
+  semi(6, 'Tampa traseira Ø120 (CH-100x60)', 'TAT-120', '001.004.002', 'Barra C45 Ø130 · Corte 60 mm · Acabado Ø120 x 50 mm'),
+  semi(7, 'Olhal da haste (CH-100x60)', 'OLH-060', '001.005.001', 'Bloco de aço 150 x 100 x 80 · Furo de pino e rosca interna'),
+  semi(8, 'Olhal da tampa (CH-100x60)', 'OLT-120', '001.005.002', 'Bloco de aço 130 x 100 x 70 · Furo de pino'),
 ];
+
+// ---------------------------------------------------------------------------
+// Postos de trabalho (11)
+// ---------------------------------------------------------------------------
+const centro = (
+  id: number,
+  codigo: string,
+  nome: string,
+  capacidadeHorasDia: number,
+  operador: string,
+  capacidade = 40,
+  eficiencia = 92
+): CentroTrabalho => ({ id, codigo, nome, capacidade, capacidadeHorasDia, eficiencia, operador, status: 'ativo', statusOperacional: 'Ativa' });
 
 export const CENTROS_INICIAIS: CentroTrabalho[] = [
-  {
-    id: 1,
-    codigo: 'SR-01',
-    nome: 'Serra Fita (Corte)',
-    capacidade: 60,
-    capacidadeHorasDia: 8,
-    eficiencia: 95,
-    operador: 'Carlos Silva',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
-  {
-    id: 2,
-    codigo: 'CNC-01',
-    nome: 'Centro de Usinagem / Torno CNC',
-    capacidade: 45,
-    capacidadeHorasDia: 8,
-    eficiencia: 94,
-    operador: 'Alexandre Souza',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
-  {
-    id: 3,
-    codigo: 'RET-01',
-    nome: 'Retífica Cilíndrica',
-    capacidade: 30,
-    capacidadeHorasDia: 8,
-    eficiencia: 92,
-    operador: 'João Pereira',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
-  {
-    id: 4,
-    codigo: 'SOL-01',
-    nome: 'Solda MIG / Robotizada',
-    capacidade: 35,
-    capacidadeHorasDia: 8,
-    eficiencia: 96,
-    operador: 'Mariana Costa',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
-  {
-    id: 5,
-    codigo: 'MON-01',
-    nome: 'Bancada de Montagem',
-    capacidade: 25,
-    capacidadeHorasDia: 8,
-    eficiencia: 93,
-    operador: 'Maria Santos',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
-  {
-    id: 6,
-    codigo: 'TST-01',
-    nome: 'Banco de Testes Hidráulicos',
-    capacidade: 20,
-    capacidadeHorasDia: 8,
-    eficiencia: 98,
-    operador: 'Mariana Costa',
-    status: 'ativo',
-    statusOperacional: 'Ativa',
-  },
+  centro(1, 'SR-01', 'Serra de fita', 8, 'Carlos Silva', 90, 95),
+  centro(2, 'TR-01', 'Torno CNC', 16, 'Alexandre Souza', 20, 90),
+  centro(3, 'CNC-01', 'Centro de usinagem CNC', 16, 'Alexandre Souza', 30, 90),
+  centro(4, 'BRU-01', 'Brunidora horizontal', 8, 'João Pereira', 16, 92),
+  centro(5, 'RET-01', 'Retificadora cilíndrica', 8, 'João Pereira', 16, 92),
+  centro(6, 'TT-01', 'Forno de tratamento térmico', 16, 'João Pereira', 40, 95),
+  centro(7, 'CRO-01', 'Cromagem', 16, 'Mariana Costa', 20, 90),
+  centro(8, 'MON-01', 'Bancada de montagem', 8, 'Maria Santos', 8, 93),
+  centro(9, 'TST-01', 'Bancada de teste hidrostático', 8, 'Mariana Costa', 24, 98),
+  centro(10, 'PIN-01', 'Cabine de pintura', 8, 'Maria Santos', 16, 94),
+  centro(11, 'INS-01', 'Inspeção (qualidade)', 8, 'Carlos Silva', 48, 98),
 ];
 
-export const MATERIAIS_INICIAIS: MaterialEstoque[] = [
-  {
-    id: 1,
-    nome: 'Tubo Mecânico Seamless ST52 Ø120mm',
-    categoria: 'Matéria-prima',
-    quantidade: 30,
-    minimo: 12,
-    localizacao: 'Rua A - Rack 01',
-    unidade: 'metros',
-    reservado: 8.55,
-    comprimentoBarraPadrao: 6,
-  },
-  {
-    id: 2,
-    nome: 'Barra Cromada Aço SAE 1045 Ø50mm',
-    categoria: 'Matéria-prima',
-    quantidade: 24,
-    minimo: 10,
-    localizacao: 'Rua A - Rack 02',
-    unidade: 'metros',
-    reservado: 9.25,
-    comprimentoBarraPadrao: 6,
-  },
-  {
-    id: 3,
-    nome: 'Barra Redonda Aço SAE 1045 Ø100mm',
-    categoria: 'Matéria-prima',
-    quantidade: 12,
-    minimo: 4,
-    localizacao: 'Rua A - Rack 03',
-    unidade: 'metros',
-    reservado: 0.9,
-    comprimentoBarraPadrao: 6,
-  },
-  {
-    id: 4,
-    nome: 'Tarugo Aço Nodular GGG40 150x150mm',
-    categoria: 'Matéria-prima',
-    quantidade: 9,
-    minimo: 3,
-    localizacao: 'Rua B - Pátio Pesado',
-    unidade: 'metros',
-    reservado: 1.05,
-    comprimentoBarraPadrao: 3,
-  },
-  {
-    id: 5,
-    nome: 'Kit Vedação Poliuretano Ø100mm',
-    categoria: 'Insumos',
-    quantidade: 35,
-    minimo: 10,
-    localizacao: 'Almoxarifado B1',
-    unidade: 'jogos',
-    reservado: 15,
-  },
-  {
-    id: 6,
-    nome: 'Óleo Hidráulico ISO VG 68',
-    categoria: 'Insumos',
-    quantidade: 180,
-    minimo: 60,
-    localizacao: 'Depósito Químicos',
-    unidade: 'litros',
-    reservado: 25,
-  },
-  {
-    id: 7,
-    nome: 'Vareta / Arame Solda ER70S-6 1.2mm',
-    categoria: 'Insumos',
-    quantidade: 40,
-    minimo: 10,
-    localizacao: 'Almoxarifado Solda',
-    unidade: 'kg',
-    reservado: 3.5,
-  },
-  {
-    id: 8,
-    nome: 'Olhal Forjado com Rótula Ø50mm',
-    categoria: 'Componentes',
-    quantidade: 28,
-    minimo: 10,
-    localizacao: 'Almoxarifado B3',
-    unidade: 'un',
-    reservado: 10,
-  },
-  {
-    id: 9,
-    nome: 'Pórtico / Niple SAE 3/4" JIC',
-    categoria: 'Componentes',
-    quantidade: 60,
-    minimo: 20,
-    localizacao: 'Almoxarifado B4',
-    unidade: 'un',
-    reservado: 20,
-  },
-  {
-    id: 10,
-    nome: 'Cilindro Hidráulico CH-100 (Acabado)',
-    categoria: 'Produtos Acabados',
-    quantidade: 4,
-    minimo: 2,
-    localizacao: 'Expedição Setor C',
-    unidade: 'peças',
-    reservado: 0,
-  },
+// ---------------------------------------------------------------------------
+// Estoque: matérias-primas, compradas e acabado
+// ---------------------------------------------------------------------------
+const MATERIAIS_BASE: MaterialEstoque[] = [
+  { id: 1, nome: 'Tubo ST52 Ø121 x Ø95', categoria: 'Matéria-prima', quantidade: 18, minimo: 6, localizacao: 'Rua A - Rack 01', unidade: 'metros', reservado: 0, comprimentoBarraPadrao: 6 },
+  { id: 2, nome: 'Barra C45 Ø65', categoria: 'Matéria-prima', quantidade: 15, minimo: 5, localizacao: 'Rua A - Rack 02', unidade: 'metros', reservado: 0, comprimentoBarraPadrao: 6 },
+  { id: 3, nome: 'Barra C45 Ø110', categoria: 'Matéria-prima', quantidade: 3, minimo: 1, localizacao: 'Rua A - Rack 03', unidade: 'metros', reservado: 0, comprimentoBarraPadrao: 3 },
+  { id: 4, nome: 'Barra C45 Ø130', categoria: 'Matéria-prima', quantidade: 4, minimo: 1.5, localizacao: 'Rua A - Rack 04', unidade: 'metros', reservado: 0, comprimentoBarraPadrao: 3 },
+  { id: 5, nome: 'Bloco de aço 150x100x80', categoria: 'Matéria-prima', quantidade: 20, minimo: 6, localizacao: 'Rua B - Prateleira 01', unidade: 'un', reservado: 0 },
+  { id: 6, nome: 'Bloco de aço 130x100x70', categoria: 'Matéria-prima', quantidade: 20, minimo: 6, localizacao: 'Rua B - Prateleira 02', unidade: 'un', reservado: 0 },
+  { id: 7, nome: 'Kit de vedação Ø100/60', categoria: 'Insumos', quantidade: 25, minimo: 8, localizacao: 'Almoxarifado B1', unidade: 'jogos', reservado: 0 },
+  { id: 8, nome: 'Kit de fixação CH-100x60', categoria: 'Componentes', quantidade: 25, minimo: 8, localizacao: 'Almoxarifado B2', unidade: 'jogos', reservado: 0 },
+  { id: 9, nome: `${NOME_CILINDRO} (Acabado)`, categoria: 'Produtos Acabados', quantidade: 0, minimo: 2, localizacao: 'Expedição', unidade: 'peças', reservado: 0 },
 ];
+
+// ---------------------------------------------------------------------------
+// Estruturas (BOM)
+// ---------------------------------------------------------------------------
+const PERDA_CORTE_MM = 5;
+
+const itemLinear = (materialId: number, nomePeca: string, medidaMm: number): ItemBoM => ({
+  materialId,
+  materialNome: MATERIAIS_BASE.find((m) => m.id === materialId)!.nome,
+  tipoConsumo: 'linear_metros',
+  nomePeca,
+  medidaMm,
+  perdaCorteMm: PERDA_CORTE_MM,
+  qtdPecasPorProduto: 1,
+  quantidadePorUnidade: round3((medidaMm + PERDA_CORTE_MM) / 1000),
+  unidade: 'metros',
+});
+
+const itemUnitario = (materialId: number, quantidade = 1, nomePeca?: string): ItemBoM => {
+  const mat = MATERIAIS_BASE.find((m) => m.id === materialId)!;
+  return {
+    materialId,
+    materialNome: mat.nome,
+    tipoConsumo: 'unitario',
+    nomePeca,
+    quantidadePorUnidade: quantidade,
+    unidade: mat.unidade,
+  };
+};
+
+const itemFabricado = (produtoId: number, nomePeca: string): ItemBoM => {
+  const prod = PRODUTOS_INICIAIS.find((p) => p.id === produtoId)!;
+  return {
+    componenteProdutoId: produtoId,
+    componenteProdutoNome: prod.nome,
+    materialNome: prod.nome,
+    tipoConsumo: 'unitario',
+    nomePeca,
+    qtdPecasPorProduto: 1,
+    quantidadePorUnidade: 1,
+    unidade: 'un',
+  };
+};
+
+const descreverItem = (it: ItemBoM): string => {
+  if (it.componenteProdutoId) return `[Semiacabado -> OP Filha] ${it.materialNome} (1 un/un)`;
+  if (it.tipoConsumo === 'linear_metros') return `${it.nomePeca} (${it.materialNome} - ${it.medidaMm}mm)`;
+  return it.materialNome;
+};
+
+const bom = (id: number, produtoId: number, itens: ItemBoM[]): BoM => ({
+  id,
+  nome: PRODUTOS_INICIAIS.find((p) => p.id === produtoId)!.nome,
+  produtoId,
+  componentes: itens.map(descreverItem),
+  itens,
+});
 
 export const BOMS_INICIAIS: BoM[] = [
-  {
-    id: 1,
-    nome: 'Cilindro Hidráulico CH-100',
-    produtoId: 1,
-    componentes: [
-      '[Semiacabado -> OP Filha] Camisa Usinada CH-100 (1 un/un)',
-      '[Semiacabado -> OP Filha] Haste Cromada CH-100 (1 un/un)',
-      '[Semiacabado -> OP Filha] Êmbolo / Pistão CH-100 (1 un/un)',
-      'Kit Vedação Poliuretano Ø100mm',
-      'Óleo Hidráulico ISO VG 68',
-      'Vareta / Arame Solda ER70S-6 1.2mm',
-      'Olhal Forjado com Rótula Ø50mm',
-    ],
-    itens: [
-      {
-        componenteProdutoId: 4,
-        componenteProdutoNome: 'Camisa Usinada CH-100',
-        materialNome: 'Camisa Usinada CH-100',
-        tipoConsumo: 'unitario',
-        nomePeca: 'Camisa (Subconjunto Fabricado)',
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 1,
-        unidade: 'un',
-      },
-      {
-        componenteProdutoId: 5,
-        componenteProdutoNome: 'Haste Cromada CH-100',
-        materialNome: 'Haste Cromada CH-100',
-        tipoConsumo: 'unitario',
-        nomePeca: 'Haste (Subconjunto Fabricado)',
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 1,
-        unidade: 'un',
-      },
-      {
-        componenteProdutoId: 6,
-        componenteProdutoNome: 'Êmbolo / Pistão CH-100',
-        materialNome: 'Êmbolo / Pistão CH-100',
-        tipoConsumo: 'unitario',
-        nomePeca: 'Êmbolo (Subconjunto Fabricado)',
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 1,
-        unidade: 'un',
-      },
-      {
-        materialId: 5,
-        materialNome: 'Kit Vedação Poliuretano Ø100mm',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 1,
-        unidade: 'jogos',
-      },
-      {
-        materialId: 6,
-        materialNome: 'Óleo Hidráulico ISO VG 68',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 2.5,
-        unidade: 'litros',
-      },
-      {
-        materialId: 7,
-        materialNome: 'Vareta / Arame Solda ER70S-6 1.2mm',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 0.35,
-        unidade: 'kg',
-      },
-      {
-        materialId: 8,
-        materialNome: 'Olhal Forjado com Rótula Ø50mm',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 1,
-        unidade: 'un',
-      },
-    ],
-  },
-  {
-    id: 2,
-    nome: 'Eixo Haste Especial Ø50mm',
-    produtoId: 2,
-    componentes: [
-      'Haste Especial (Barra Cromada Aço SAE 1045 Ø50mm - 1200mm)',
-      'Vareta / Arame Solda ER70S-6 1.2mm',
-    ],
-    itens: [
-      {
-        materialId: 2,
-        materialNome: 'Barra Cromada Aço SAE 1045 Ø50mm',
-        tipoConsumo: 'linear_metros',
-        nomePeca: 'Haste Especial',
-        medidaMm: 1200,
-        perdaCorteMm: 5,
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 1.205,
-        unidade: 'metros',
-      },
-      {
-        materialId: 7,
-        materialNome: 'Vareta / Arame Solda ER70S-6 1.2mm',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 0.15,
-        unidade: 'kg',
-      },
-    ],
-  },
-  {
-    id: 3,
-    nome: 'Bloco Hidráulico 4 Vias',
-    produtoId: 3,
-    componentes: [
-      'Corpo do Bloco (Tarugo Aço Nodular GGG40 150x150mm - 205mm)',
-      'Kit Vedação Poliuretano Ø100mm',
-      'Pórtico / Niple SAE 3/4" JIC',
-    ],
-    itens: [
-      {
-        materialId: 4,
-        materialNome: 'Tarugo Aço Nodular GGG40 150x150mm',
-        tipoConsumo: 'linear_metros',
-        nomePeca: 'Corpo do Bloco',
-        medidaMm: 205,
-        perdaCorteMm: 5,
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 0.21,
-        unidade: 'metros',
-      },
-      {
-        materialId: 5,
-        materialNome: 'Kit Vedação Poliuretano Ø100mm',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 1,
-        unidade: 'jogos',
-      },
-      {
-        materialId: 9,
-        materialNome: 'Pórtico / Niple SAE 3/4" JIC',
-        tipoConsumo: 'unitario',
-        quantidadePorUnidade: 4,
-        unidade: 'un',
-      },
-    ],
-  },
-  {
-    id: 4,
-    nome: 'Camisa Usinada CH-100',
-    produtoId: 4,
-    componentes: ['Camisa (Tubo Mecânico Seamless ST52 Ø120mm - 850mm)'],
-    itens: [
-      {
-        materialId: 1,
-        materialNome: 'Tubo Mecânico Seamless ST52 Ø120mm',
-        tipoConsumo: 'linear_metros',
-        nomePeca: 'Camisa',
-        medidaMm: 850,
-        perdaCorteMm: 5,
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 0.855,
-        unidade: 'metros',
-      },
-    ],
-  },
-  {
-    id: 5,
-    nome: 'Haste Cromada CH-100',
-    produtoId: 5,
-    componentes: ['Haste (Barra Cromada Aço SAE 1045 Ø50mm - 920mm)'],
-    itens: [
-      {
-        materialId: 2,
-        materialNome: 'Barra Cromada Aço SAE 1045 Ø50mm',
-        tipoConsumo: 'linear_metros',
-        nomePeca: 'Haste',
-        medidaMm: 920,
-        perdaCorteMm: 5,
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 0.925,
-        unidade: 'metros',
-      },
-    ],
-  },
-  {
-    id: 6,
-    nome: 'Êmbolo / Pistão CH-100',
-    produtoId: 6,
-    componentes: ['Êmbolo (Barra Redonda Aço SAE 1045 Ø100mm - 85mm)'],
-    itens: [
-      {
-        materialId: 3,
-        materialNome: 'Barra Redonda Aço SAE 1045 Ø100mm',
-        tipoConsumo: 'linear_metros',
-        nomePeca: 'Êmbolo / Pistão',
-        medidaMm: 85,
-        perdaCorteMm: 5,
-        qtdPecasPorProduto: 1,
-        quantidadePorUnidade: 0.09,
-        unidade: 'metros',
-      },
-    ],
-  },
+  bom(1, 1, [
+    itemFabricado(2, 'Camisa'),
+    itemFabricado(3, 'Haste'),
+    itemFabricado(4, 'Pistão'),
+    itemFabricado(5, 'Tampa dianteira'),
+    itemFabricado(6, 'Tampa traseira'),
+    itemFabricado(7, 'Olhal da haste'),
+    itemFabricado(8, 'Olhal da tampa'),
+    itemUnitario(7),
+    itemUnitario(8),
+  ]),
+  bom(2, 2, [itemLinear(1, 'Camisa', 780)]),
+  bom(3, 3, [itemLinear(2, 'Haste', 850)]),
+  bom(4, 4, [itemLinear(3, 'Pistão', 85)]),
+  bom(5, 5, [itemLinear(4, 'Tampa dianteira', 85)]),
+  bom(6, 6, [itemLinear(4, 'Tampa traseira', 60)]),
+  bom(7, 7, [itemUnitario(5, 1, 'Olhal da haste')]),
+  bom(8, 8, [itemUnitario(6, 1, 'Olhal da tampa')]),
 ];
+
+// ---------------------------------------------------------------------------
+// Roteiros (só as operações essenciais)
+// ---------------------------------------------------------------------------
+type OpDef = [maquina: string, titulo: string, tempo: number, descricao?: string];
+
+let proxIdOperacao = 1;
+const roteiro = (id: number, produtoId: number, nomeComponente: string, ops: OpDef[]): RoteiroProduto => {
+  const prod = PRODUTOS_INICIAIS.find((p) => p.id === produtoId)!;
+  return {
+    id,
+    produtoId,
+    produtoNome: prod.nome,
+    numeroDesenho: prod.numeroDesenho,
+    componentes: [
+      {
+        id,
+        nome: nomeComponente,
+        operacoes: ops.map(([maquina, titulo, tempo, descricao]) => ({
+          id: proxIdOperacao++,
+          titulo,
+          descricao,
+          centro: CENTROS_INICIAIS.find((c) => c.codigo === maquina)!.nome,
+          codigoMaquinaPadrao: maquina,
+          tempo,
+          concluida: false,
+        })),
+      },
+    ],
+  };
+};
 
 export const ROTEIROS_INICIAIS: RoteiroProduto[] = [
-  {
-    id: 1,
-    produtoId: 1,
-    produtoNome: 'Cilindro Hidráulico CH-100',
-    numeroDesenho: 'DES-100',
-    componentes: [
-      {
-        id: 1,
-        nome: 'Soldagem de Conjunto',
-        operacoes: [
-          {
-            id: 1,
-            titulo: 'Solda do Fundo na Camisa e Olhal na Haste',
-            descricao: 'Solda MIG ER70S-6 1.2mm com inspeção visual',
-            centro: 'Solda MIG / Robotizada',
-            codigoMaquinaPadrao: 'SOL-01',
-            tempo: 20,
-            concluida: false,
-          },
-        ],
-      },
-      {
-        id: 2,
-        nome: 'Montagem & Teste Final',
-        operacoes: [
-          {
-            id: 2,
-            titulo: 'Montagem Hidráulica e Teste 250 bar',
-            descricao: 'Montagem com vedações, óleo ISO VG 68 e teste de estanqueidade',
-            centro: 'Banco de Testes Hidráulicos',
-            codigoMaquinaPadrao: 'TST-01',
-            tempo: 25,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 2,
-    produtoId: 2,
-    produtoNome: 'Eixo Haste Especial Ø50mm',
-    numeroDesenho: 'DES-050',
-    componentes: [
-      {
-        id: 5,
-        nome: 'Fabricação Eixo',
-        operacoes: [
-          {
-            id: 5,
-            titulo: 'Corte Barra Cromada Ø50mm (1200mm)',
-            descricao: 'Corte na serra fita com +5mm de sobremetal',
-            centro: 'Serra Fita (Corte)',
-            codigoMaquinaPadrao: 'SR-01',
-            tempo: 10,
-            concluida: false,
-          },
-          {
-            id: 6,
-            titulo: 'Torneamento de Pontas e Roscas',
-            descricao: 'Usinagem de rosca M30x1.5',
-            centro: 'Centro de Usinagem / Torno CNC',
-            codigoMaquinaPadrao: 'CNC-01',
-            tempo: 22,
-            concluida: false,
-          },
-          {
-            id: 7,
-            titulo: 'Retífica Cilíndrica de Acabamento',
-            descricao: 'Acabamento Ra 0.2µm',
-            centro: 'Retífica Cilíndrica',
-            codigoMaquinaPadrao: 'RET-01',
-            tempo: 18,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 3,
-    produtoId: 3,
-    produtoNome: 'Bloco Hidráulico 4 Vias',
-    numeroDesenho: 'DES-400',
-    componentes: [
-      {
-        id: 6,
-        nome: 'Usinagem Bloco',
-        operacoes: [
-          {
-            id: 8,
-            titulo: 'Corte Tarugo GGG40 (205mm)',
-            descricao: 'Corte de bloco bruto com +5mm de faceamento',
-            centro: 'Serra Fita (Corte)',
-            codigoMaquinaPadrao: 'SR-01',
-            tempo: 12,
-            concluida: false,
-          },
-          {
-            id: 9,
-            titulo: 'Furação Profunda e Pórticos SAE',
-            descricao: 'Centro de usinagem CNC 4 vias',
-            centro: 'Centro de Usinagem / Torno CNC',
-            codigoMaquinaPadrao: 'CNC-01',
-            tempo: 40,
-            concluida: false,
-          },
-          {
-            id: 10,
-            titulo: 'Montagem de Pórticos e Teste 350 bar',
-            descricao: 'Instalação dos 4 niples SAE e teste de pressão',
-            centro: 'Banco de Testes Hidráulicos',
-            codigoMaquinaPadrao: 'TST-01',
-            tempo: 20,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 4,
-    produtoId: 4,
-    produtoNome: 'Camisa Usinada CH-100',
-    numeroDesenho: 'DES-100-CM',
-    componentes: [
-      {
-        id: 7,
-        nome: 'Fabricação Camisa',
-        operacoes: [
-          {
-            id: 11,
-            titulo: 'Corte Tubo ST52 Ø120mm (850mm)',
-            descricao: 'Corte na serra fita com +5mm de sobremetal',
-            centro: 'Serra Fita (Corte)',
-            codigoMaquinaPadrao: 'SR-01',
-            tempo: 8,
-            concluida: false,
-          },
-          {
-            id: 12,
-            titulo: 'Torneamento e Mandrilamento Interno H8',
-            descricao: 'Mandrilamento de precisão da camisa Ø100H8',
-            centro: 'Centro de Usinagem / Torno CNC',
-            codigoMaquinaPadrao: 'CNC-01',
-            tempo: 22,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 5,
-    produtoId: 5,
-    produtoNome: 'Haste Cromada CH-100',
-    numeroDesenho: 'DES-100-HC',
-    componentes: [
-      {
-        id: 8,
-        nome: 'Fabricação Haste',
-        operacoes: [
-          {
-            id: 13,
-            titulo: 'Corte Barra Cromada Ø50mm (920mm)',
-            descricao: 'Corte na serra fita com +5mm de sobremetal',
-            centro: 'Serra Fita (Corte)',
-            codigoMaquinaPadrao: 'SR-01',
-            tempo: 6,
-            concluida: false,
-          },
-          {
-            id: 14,
-            titulo: 'Usinagem de Pontas e Rosca da Haste',
-            descricao: 'Chanfro, encosto e rosca de fixação do êmbolo',
-            centro: 'Centro de Usinagem / Torno CNC',
-            codigoMaquinaPadrao: 'CNC-01',
-            tempo: 15,
-            concluida: false,
-          },
-          {
-            id: 15,
-            titulo: 'Retífica Cilíndrica de Precisão h7',
-            descricao: 'Acabamento superficial para vedação de haste',
-            centro: 'Retífica Cilíndrica',
-            codigoMaquinaPadrao: 'RET-01',
-            tempo: 16,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
-  {
-    id: 6,
-    produtoId: 6,
-    produtoNome: 'Êmbolo / Pistão CH-100',
-    numeroDesenho: 'DES-100-EM',
-    componentes: [
-      {
-        id: 9,
-        nome: 'Fabricação Êmbolo',
-        operacoes: [
-          {
-            id: 16,
-            titulo: 'Corte Barra Ø100mm (85mm)',
-            descricao: 'Corte na serra fita com +5mm de sobremetal',
-            centro: 'Serra Fita (Corte)',
-            codigoMaquinaPadrao: 'SR-01',
-            tempo: 5,
-            concluida: false,
-          },
-          {
-            id: 17,
-            titulo: 'Torneamento CNC e Canais de Vedação',
-            descricao: 'Furo central e alojamento dos anéis de poliuretano',
-            centro: 'Centro de Usinagem / Torno CNC',
-            codigoMaquinaPadrao: 'CNC-01',
-            tempo: 14,
-            concluida: false,
-          },
-        ],
-      },
-    ],
-  },
+  roteiro(1, 1, 'Montagem final', [
+    ['MON-01', 'Limpeza e montagem do cilindro', 60, 'Desengraxe dos componentes, pistão na haste, vedações e fechamento com torque'],
+    ['TST-01', 'Teste hidrostático e funcional', 20, 'Pressão de 1,5x a nominal, sem vazamento, e ciclos de avanço/retorno'],
+    ['PIN-01', 'Pintura', 30, 'Pintura anticorrosiva'],
+    ['INS-01', 'Inspeção final e embalagem', 10],
+  ]),
+  roteiro(2, 2, 'Fabricação da camisa', [
+    ['SR-01', 'Corte do tubo (780 mm)', 5],
+    ['TR-01', 'Torneamento de faces, roscas e sedes', 30],
+    ['CNC-01', 'Furação dos orifícios de óleo', 15],
+    ['BRU-01', 'Brunimento interno Ø100', 30, 'Rugosidade Ra 0,4–0,8 µm'],
+    ['INS-01', 'Inspeção dimensional e rugosidade', 10],
+  ]),
+  roteiro(3, 3, 'Fabricação da haste', [
+    ['SR-01', 'Corte da barra (850 mm)', 5],
+    ['TR-01', 'Torneamento e rosca', 40],
+    ['TT-01', 'Têmpera e revenimento', 120, 'Tempo por lote'],
+    ['RET-01', 'Retificação pré-cromagem', 30],
+    ['CRO-01', 'Cromagem dura', 90],
+    ['INS-01', 'Inspeção de dureza, camada e rugosidade', 15],
+  ]),
+  roteiro(4, 4, 'Fabricação do pistão', [
+    ['SR-01', 'Corte da barra (85 mm)', 5],
+    ['TR-01', 'Torneamento externo e canais de vedação', 50],
+    ['INS-01', 'Inspeção dimensional', 10],
+  ]),
+  roteiro(5, 5, 'Fabricação da tampa dianteira', [
+    ['SR-01', 'Corte da barra (85 mm)', 5],
+    ['TR-01', 'Torneamento e sede de vedação', 60],
+    ['CNC-01', 'Furação e rosqueamento', 20],
+    ['INS-01', 'Inspeção dimensional', 10],
+  ]),
+  roteiro(6, 6, 'Fabricação da tampa traseira', [
+    ['SR-01', 'Corte da barra (60 mm)', 5],
+    ['TR-01', 'Torneamento e sede de vedação', 60],
+    ['CNC-01', 'Furação e rosqueamento', 20],
+    ['INS-01', 'Inspeção dimensional', 10],
+  ]),
+  roteiro(7, 7, 'Fabricação do olhal da haste', [
+    ['SR-01', 'Corte do bloco', 5],
+    ['TR-01', 'Torneamento do corpo e rosca', 25],
+    ['CNC-01', 'Fresamento e furação do olhal', 30],
+    ['INS-01', 'Inspeção', 5],
+  ]),
+  roteiro(8, 8, 'Fabricação do olhal da tampa', [
+    ['SR-01', 'Corte do bloco', 5],
+    ['TR-01', 'Torneamento do corpo', 25],
+    ['CNC-01', 'Fresamento e furação do olhal', 30],
+    ['INS-01', 'Inspeção', 5],
+  ]),
 ];
 
-export const ORDENS_INICIAIS: OrdemProducao[] = [
-  {
-    id: 'OP-001',
-    produto: 'Cilindro Hidráulico CH-100',
+// ---------------------------------------------------------------------------
+// OP de exemplo: 0001 (cilindro, 10 un) com 7 filhas 0001.001 a 0001.007
+// Gerada pelas mesmas regras de domínio usadas na criação de OP.
+// ---------------------------------------------------------------------------
+const QTD_OP_EXEMPLO = 10;
+const ID_OP_EXEMPLO = '0001';
+
+const montarOpsExemplo = (): OrdemProducao[] => {
+  const explosao = explodirNecessidadesBomMultinivel({
     produtoId: 1,
-    numeroDesenho: 'DES-100',
-    serie: 'CH-100',
-    quantidade: 10,
-    dataInicio: hoje,
-    previsaoEntrega: d5,
-    status: 'planejado',
-    progresso: 0,
-    operador: 'Mariana Costa',
-    prioridade: 'alta',
+    quantidade: QTD_OP_EXEMPLO,
+    produtos: PRODUTOS_INICIAIS,
+    boms: BOMS_INICIAIS,
+    materiais: MATERIAIS_BASE,
+  });
+
+  const base = (
+    id: string,
+    produto: Produto,
+    quantidade: number,
+    baseId: number
+  ): OrdemProducao => {
+    const etapas = gerarEtapasDaOp({
+      produtoId: produto.id,
+      produtoNome: produto.nome,
+      quantidade,
+      roteiros: ROTEIROS_INICIAIS,
+      baseTimestamp: baseId,
+    });
+    return {
+      id,
+      produto: produto.nome,
+      produtoId: produto.id,
+      numeroDesenho: produto.numeroDesenho,
+      serie: produto.codigo,
+      quantidade,
+      dataInicio: hoje,
+      previsaoEntrega: d5,
+      status: 'planejado',
+      progresso: 0,
+      operador: 'Mariana Costa',
+      prioridade: 'alta',
+      etapaAtual: `Etapa ${etapas[0].numeroEtapa} - ${etapas[0].descricaoEtapa}`,
+      etapas,
+      modoLiberacaoMontagem: 'jogo_completo',
+    };
+  };
+
+  const cilindro = PRODUTOS_INICIAIS[0];
+  const pai: OrdemProducao = {
+    ...base(ID_OP_EXEMPLO, cilindro, QTD_OP_EXEMPLO, 1000),
+    observacoes: `OP de exemplo · Montagem final do ${NOME_CILINDRO} · Filhas ${idOpFilha(ID_OP_EXEMPLO, 1)} a ${idOpFilha(ID_OP_EXEMPLO, explosao.componentesFilhos.length)}.`,
+    reservasMaterial: explosao.reservasPai,
+    statusEstoque: explosao.statusEstoquePai,
     opPaiId: null,
     tipoOp: 'pai_montagem',
-    modoLiberacaoMontagem: 'jogo_completo',
-    observacoes: 'OP Pai de Montagem Final · Explosão automática para Camisa (OP-003), Haste (OP-004) e Êmbolo (OP-005).',
-    etapaAtual: 'Etapa 10 - Soldagem de Conjunto: Solda do Fundo na Camisa e Olhal na Haste',
-    statusEstoque: 'Liberado',
-    etapas: [
-      {
-        id: 1,
-        numeroEtapa: 10,
-        descricaoEtapa: 'Soldagem de Conjunto: Solda do Fundo na Camisa e Olhal na Haste',
-        codigoMaquinaPadrao: 'SOL-01',
-        tempoCicloMinutos: 20,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 2,
-        numeroEtapa: 20,
-        descricaoEtapa: 'Montagem & Teste Final: Montagem Hidráulica e Teste 250 bar',
-        codigoMaquinaPadrao: 'TST-01',
-        tempoCicloMinutos: 25,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-    ],
-    reservasMaterial: [
-      {
-        materialId: 5,
-        materialNome: 'Kit Vedação Poliuretano Ø100mm',
-        quantidadeNecessaria: 10,
-        quantidadeReservada: 10,
-        unidade: 'jogos',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '1 jogos/un',
-      },
-      {
-        materialId: 6,
-        materialNome: 'Óleo Hidráulico ISO VG 68',
-        quantidadeNecessaria: 25,
-        quantidadeReservada: 25,
-        unidade: 'litros',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '2,5 litros/un',
-      },
-      {
-        materialId: 7,
-        materialNome: 'Vareta / Arame Solda ER70S-6 1.2mm',
-        quantidadeNecessaria: 3.5,
-        quantidadeReservada: 3.5,
-        unidade: 'kg',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '0,35 kg/un',
-      },
-      {
-        materialId: 8,
-        materialNome: 'Olhal Forjado com Rótula Ø50mm',
-        quantidadeNecessaria: 10,
-        quantidadeReservada: 10,
-        unidade: 'un',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '1 un/un',
-      },
-    ],
-  },
-  {
-    id: 'OP-002',
-    produto: 'Bloco Hidráulico 4 Vias',
-    produtoId: 3,
-    numeroDesenho: 'DES-400',
-    serie: 'BH-400',
-    quantidade: 5,
-    dataInicio: hoje,
-    previsaoEntrega: d4,
-    status: 'planejado',
-    progresso: 0,
-    operador: 'Alexandre Souza',
-    prioridade: 'media',
-    opPaiId: null,
-    tipoOp: 'padrao',
-    modoLiberacaoMontagem: 'jogo_completo',
-    observacoes: 'Lote padrão unitário para usinagem e teste hidráulico 350 bar.',
-    etapaAtual: 'Etapa 10 - Usinagem Bloco: Corte Tarugo GGG40 (205mm)',
-    statusEstoque: 'Liberado',
-    etapas: [
-      {
-        id: 5,
-        numeroEtapa: 10,
-        descricaoEtapa: 'Usinagem Bloco: Corte Tarugo GGG40 (205mm)',
-        codigoMaquinaPadrao: 'SR-01',
-        tempoCicloMinutos: 12,
-        saldoResidual: 5,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 6,
-        numeroEtapa: 20,
-        descricaoEtapa: 'Usinagem Bloco: Furação Profunda e Pórticos SAE',
-        codigoMaquinaPadrao: 'CNC-01',
-        tempoCicloMinutos: 40,
-        saldoResidual: 5,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 7,
-        numeroEtapa: 30,
-        descricaoEtapa: 'Usinagem Bloco: Montagem de Pórticos e Teste 350 bar',
-        codigoMaquinaPadrao: 'TST-01',
-        tempoCicloMinutos: 20,
-        saldoResidual: 5,
-        statusExecucao: 'Pendente',
-      },
-    ],
-    reservasMaterial: [
-      {
-        materialId: 4,
-        materialNome: 'Tarugo Aço Nodular GGG40 150x150mm',
-        quantidadeNecessaria: 1.05,
-        quantidadeReservada: 1.05,
-        unidade: 'metros',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: 'Corpo do Bloco: 1x 205mm (+5mm corte) = 0,21 m/un',
-      },
-      {
-        materialId: 5,
-        materialNome: 'Kit Vedação Poliuretano Ø100mm',
-        quantidadeNecessaria: 5,
-        quantidadeReservada: 5,
-        unidade: 'jogos',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '1 jogos/un',
-      },
-      {
-        materialId: 9,
-        materialNome: 'Pórtico / Niple SAE 3/4" JIC',
-        quantidadeNecessaria: 20,
-        quantidadeReservada: 20,
-        unidade: 'un',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: '4 un/un',
-      },
-    ],
-  },
-  {
-    id: 'OP-003',
-    produto: 'Camisa Usinada CH-100',
-    produtoId: 4,
-    numeroDesenho: 'DES-100-CM',
-    serie: 'CM-100',
-    quantidade: 10,
-    dataInicio: hoje,
-    previsaoEntrega: d5,
-    status: 'planejado',
-    progresso: 0,
-    operador: 'Carlos Silva',
-    prioridade: 'alta',
-    opPaiId: 'OP-001',
-    tipoOp: 'filha_componente',
-    modoLiberacaoMontagem: 'jogo_completo',
-    observacoes: 'Componente semiacabado gerado automaticamente pela OP-001.',
-    etapaAtual: 'Etapa 10 - Fabricação Camisa: Corte Tubo ST52 Ø120mm (850mm)',
-    statusEstoque: 'Liberado',
-    etapas: [
-      {
-        id: 11,
-        numeroEtapa: 10,
-        descricaoEtapa: 'Fabricação Camisa: Corte Tubo ST52 Ø120mm (850mm)',
-        codigoMaquinaPadrao: 'SR-01',
-        tempoCicloMinutos: 8,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 12,
-        numeroEtapa: 20,
-        descricaoEtapa: 'Fabricação Camisa: Torneamento e Mandrilamento Interno H8',
-        codigoMaquinaPadrao: 'CNC-01',
-        tempoCicloMinutos: 22,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-    ],
-    reservasMaterial: [
-      {
-        materialId: 1,
-        materialNome: 'Tubo Mecânico Seamless ST52 Ø120mm',
-        quantidadeNecessaria: 8.55,
-        quantidadeReservada: 8.55,
-        unidade: 'metros',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: 'Camisa: 1x 850mm (+5mm corte) = 0,855 m/un',
-      },
-    ],
-  },
-  {
-    id: 'OP-004',
-    produto: 'Haste Cromada CH-100',
-    produtoId: 5,
-    numeroDesenho: 'DES-100-HC',
-    serie: 'HC-100',
-    quantidade: 10,
-    dataInicio: hoje,
-    previsaoEntrega: d5,
-    status: 'planejado',
-    progresso: 0,
-    operador: 'João Pereira',
-    prioridade: 'alta',
-    opPaiId: 'OP-001',
-    tipoOp: 'filha_componente',
-    modoLiberacaoMontagem: 'jogo_completo',
-    observacoes: 'Componente semiacabado gerado automaticamente pela OP-001.',
-    etapaAtual: 'Etapa 10 - Fabricação Haste: Corte Barra Cromada Ø50mm (920mm)',
-    statusEstoque: 'Liberado',
-    etapas: [
-      {
-        id: 13,
-        numeroEtapa: 10,
-        descricaoEtapa: 'Fabricação Haste: Corte Barra Cromada Ø50mm (920mm)',
-        codigoMaquinaPadrao: 'SR-01',
-        tempoCicloMinutos: 6,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 14,
-        numeroEtapa: 20,
-        descricaoEtapa: 'Fabricação Haste: Usinagem de Pontas e Rosca da Haste',
-        codigoMaquinaPadrao: 'CNC-01',
-        tempoCicloMinutos: 15,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 15,
-        numeroEtapa: 30,
-        descricaoEtapa: 'Fabricação Haste: Retífica Cilíndrica de Precisão h7',
-        codigoMaquinaPadrao: 'RET-01',
-        tempoCicloMinutos: 16,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-    ],
-    reservasMaterial: [
-      {
-        materialId: 2,
-        materialNome: 'Barra Cromada Aço SAE 1045 Ø50mm',
-        quantidadeNecessaria: 9.25,
-        quantidadeReservada: 9.25,
-        unidade: 'metros',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: 'Haste: 1x 920mm (+5mm corte) = 0,925 m/un',
-      },
-    ],
-  },
-  {
-    id: 'OP-005',
-    produto: 'Êmbolo / Pistão CH-100',
-    produtoId: 6,
-    numeroDesenho: 'DES-100-EM',
-    serie: 'EM-100',
-    quantidade: 10,
-    dataInicio: hoje,
-    previsaoEntrega: d5,
-    status: 'planejado',
-    progresso: 0,
-    operador: 'Alexandre Souza',
-    prioridade: 'alta',
-    opPaiId: 'OP-001',
-    tipoOp: 'filha_componente',
-    modoLiberacaoMontagem: 'jogo_completo',
-    observacoes: 'Componente semiacabado gerado automaticamente pela OP-001.',
-    etapaAtual: 'Etapa 10 - Fabricação Êmbolo: Corte Barra Ø100mm (85mm)',
-    statusEstoque: 'Liberado',
-    etapas: [
-      {
-        id: 16,
-        numeroEtapa: 10,
-        descricaoEtapa: 'Fabricação Êmbolo: Corte Barra Ø100mm (85mm)',
-        codigoMaquinaPadrao: 'SR-01',
-        tempoCicloMinutos: 5,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-      {
-        id: 17,
-        numeroEtapa: 20,
-        descricaoEtapa: 'Fabricação Êmbolo: Torneamento CNC e Canais de Vedação',
-        codigoMaquinaPadrao: 'CNC-01',
-        tempoCicloMinutos: 14,
-        saldoResidual: 10,
-        statusExecucao: 'Pendente',
-      },
-    ],
-    reservasMaterial: [
-      {
-        materialId: 3,
-        materialNome: 'Barra Redonda Aço SAE 1045 Ø100mm',
-        quantidadeNecessaria: 0.9,
-        quantidadeReservada: 0.9,
-        unidade: 'metros',
-        atendido: true,
-        faltante: 0,
-        detalheCalculo: 'Êmbolo / Pistão: 1x 85mm (+5mm corte) = 0,09 m/un',
-      },
-    ],
-  },
-];
+  };
+
+  const filhas = explosao.componentesFilhos.map((comp, idx) => {
+    const prod = PRODUTOS_INICIAIS.find((p) => p.id === comp.produtoId)!;
+    const res = calcularReservasOp({ bom: comp.bom, materiais: MATERIAIS_BASE, quantidade: comp.quantidadeTotal });
+    return {
+      ...base(idOpFilha(ID_OP_EXEMPLO, idx + 1), prod, comp.quantidadeTotal, 2000 + idx * 1000),
+      observacoes: `OP filha de ${ID_OP_EXEMPLO} (${NOME_CILINDRO}).`,
+      reservasMaterial: res.reservas,
+      statusEstoque: res.statusEstoque,
+      opPaiId: ID_OP_EXEMPLO,
+      tipoOp: 'filha_componente' as const,
+    };
+  });
+
+  return [pai, ...filhas];
+};
+
+export const ORDENS_INICIAIS: OrdemProducao[] = montarOpsExemplo();
+
+/** Estoque com o reservado das OPs de exemplo já aplicado. */
+export const MATERIAIS_INICIAIS: MaterialEstoque[] = MATERIAIS_BASE.map((mat) => ({
+  ...mat,
+  reservado: round3(
+    ORDENS_INICIAIS.reduce(
+      (acc, op) =>
+        acc + (op.reservasMaterial || []).filter((r) => r.materialId === mat.id).reduce((s, r) => s + r.quantidadeReservada, 0),
+      0
+    )
+  ),
+}));
 
 export const ORDENS_SERVICO_INICIAIS: OrdemServico[] = [
   {
     id: 'OS-001',
-    cliente: 'Hidráulica Industrial Sul',
-    produto: 'Cilindro Hidráulico CH-100',
+    cliente: 'Cliente Exemplo Ltda',
+    produto: NOME_CILINDRO,
     produtoId: 1,
-    quantidade: 10,
+    quantidade: QTD_OP_EXEMPLO,
     data: hoje,
-    valor: 32500,
+    valor: 48000,
     status: 'planejado',
-    observacoes: 'Fornecimento vinculado à OP-001 (Montagem Final)',
-  },
-  {
-    id: 'OS-002',
-    cliente: 'Agro Máquinas Ltda',
-    produto: 'Bloco Hidráulico 4 Vias',
-    produtoId: 3,
-    quantidade: 5,
-    data: hoje,
-    valor: 9800,
-    status: 'planejado',
-    observacoes: 'Fornecimento vinculado à OP-002',
+    observacoes: `Pedido de exemplo vinculado à OP ${ID_OP_EXEMPLO}.`,
   },
 ];
 
 export const INSPECOES_INICIAIS: InspecaoQualidade[] = [
   {
     id: 1,
-    produto: 'OP-001 - Cilindro Hidráulico CH-100',
-    numOp: 'OP-001',
-    tipo: 'Dimensional',
+    produto: `${ID_OP_EXEMPLO} - ${NOME_CILINDRO}`,
+    numOp: ID_OP_EXEMPLO,
+    tipo: 'Hidráulico',
     resultado: 'pendente',
-    observacoes: 'Aguardando conclusão das OPs filhas (Camisa, Haste e Êmbolo) e montagem final.',
+    observacoes: 'Aguardando as OPs filhas e a montagem final para o teste hidrostático.',
     data: hoje,
     inspetor: 'Carlos Silva',
   },
@@ -1068,9 +395,9 @@ export const PARADAS_INICIAIS: ParadaMaquina[] = [];
 export const AUDIT_INICIAL: LogAuditoria[] = [
   {
     id: 1,
-    usuario: 'Administrador PCP',
+    usuario: 'Sistema',
     acao: 'Base Inicializada',
-    detalhes: 'Base inicial carregada com BOM Multinível (Camisa, Haste, Êmbolo), OPs dependentes, roteiros independentes e capacidade em horas/dia.',
+    detalhes: `Dados de exemplo carregados: ${NOME_CILINDRO} com 7 peças fabricadas, OP ${ID_OP_EXEMPLO} e filhas ${idOpFilha(ID_OP_EXEMPLO, 1)} a ${idOpFilha(ID_OP_EXEMPLO, 7)}.`,
     data: new Date().toISOString(),
   },
 ];

@@ -1,5 +1,10 @@
 import type { CentroTrabalho, OperadorMES, OrdemProducao } from '../types';
 
+// OP no formato antigo (OP-001) ou hierárquico (0001, 0001.002).
+const PADRAO_OP = '(?:OP-[A-Z0-9-]+|\\d{4,}(?:\\.\\d{3})*)';
+const RE_OP_ETAPA = new RegExp(`^(${PADRAO_OP})[:#](\\d+)$`, 'i');
+const RE_OP = new RegExp(`^${PADRAO_OP}$`, 'i');
+
 export type ScanPayload =
   | { kind: 'operador'; matricula: string; raw: string }
   | { kind: 'op'; opId: string; raw: string }
@@ -92,7 +97,7 @@ export const parseScanCode = (
     }
   }
 
-  // 2. Prefixos curtos sem FPRO (ex: OPE:1024, OP:OP-001, MAQ:SR-01, PARAR:SR-01)
+  // 2. Prefixos curtos sem FPRO (ex: OPE:1024, OP:0001, MAQ:SR-01, PARAR:SR-01)
   if (upper.startsWith('OPE:') || upper.startsWith('MAT:')) {
     const mat = normalized.split(':')[1]?.trim();
     if (mat) return { kind: 'operador', matricula: mat, raw };
@@ -110,8 +115,8 @@ export const parseScanCode = (
     if (op) return { kind: 'op', opId: resolveOpId(op, context.ordens), raw };
   }
 
-  // 3. OP + Etapa direto (ex: OP-001:10, OP-001-F1#10)
-  const opEtapaMatch = upper.match(/^(OP-[A-Z0-9-]+)[:#](\d+)$/i);
+  // 3. OP + Etapa direto (ex: 0001.002:10, OP-001#10)
+  const opEtapaMatch = upper.match(RE_OP_ETAPA);
   if (opEtapaMatch) {
     const numEt = parseInt(opEtapaMatch[2], 10);
     if (Number.isFinite(numEt) && numEt > 0) {
@@ -124,19 +129,26 @@ export const parseScanCode = (
     }
   }
 
-  // 4. Código direto de OP (ex: OP-001 ou OP-001-F1)
+  // 4. Matrícula só com dígitos tem prioridade sobre OP pai de 4 dígitos
+  //    (ex: "1024"). Para digitar essa OP, use "OP:1024" ou o QR da OP.
+  const matDireta = normalized.replace(/^#/, '').trim();
+  if (/^\d+$/.test(matDireta) && context.operadores.some((o) => o.matricula === matDireta)) {
+    return { kind: 'operador', matricula: matDireta, raw };
+  }
+
+  // 5. Código direto de OP (ex: 0001, 0001.002 ou OP-001)
   const opMatch = context.ordens.find((o) => o.id.toUpperCase() === upper);
-  if (opMatch || /^OP-[A-Z0-9-]+$/i.test(upper)) {
+  if (opMatch || RE_OP.test(upper)) {
     return { kind: 'op', opId: resolveOpId(upper, context.ordens), raw };
   }
 
-  // 5. Código direto de Máquina (ex: SR-01, CNC-01)
+  // 6. Código direto de Máquina (ex: SR-01, CNC-01)
   const maqMatch = context.centros.find((c) => c.codigo.toUpperCase() === upper);
   if (maqMatch) {
     return { kind: 'maquina', codigoMaquina: maqMatch.codigo, raw };
   }
 
-  // 6. Matrícula direta de Operador (ex: 1024 ou #1024)
+  // 7. Matrícula direta de Operador (ex: 1024 ou #1024)
   const cleanMat = normalized.replace(/^#/, '').trim();
   const opUserMatch = context.operadores.find((op) => op.matricula.toUpperCase() === cleanMat.toUpperCase());
   if (opUserMatch) {

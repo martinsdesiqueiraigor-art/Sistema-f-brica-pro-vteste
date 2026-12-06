@@ -16,7 +16,7 @@ import { LogAuditoria } from '../types';
 import { safeStorage } from '../utils/storage';
 import { FabricaDatabaseState } from './types';
 
-export const STORAGE_KEY = 'fabrica_pro_dados_v61';
+export const STORAGE_KEY = 'fabrica_pro_dados_v70';
 export const TEMA_STORAGE_KEY = 'fabrica_tema';
 
 export const getDefaultState = (): FabricaDatabaseState => ({

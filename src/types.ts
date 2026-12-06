@@ -131,7 +131,7 @@ export interface ReservaMaterialOP {
 }
 
 export interface OrdemProducao {
-  id: string; // Ex: CH-001 ou OP-001
+  id: string; // Ex: 0001 (OP pai) ou 0001.002 (OP filha)
   produto: string;
   produtoId?: number;
   numeroDesenho?: string;

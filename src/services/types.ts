@@ -74,6 +74,8 @@ export interface SalvarProdutoDTO {
   categoria: string;
   tipoItem?: TipoItemProduto;
   spec: string;
+  /** Formato FFF.TTT.NNN (família . tipo . desenho). Vazio = sem desenho. */
+  numeroDesenho?: string;
 }
 
 export interface SalvarOSDTO {

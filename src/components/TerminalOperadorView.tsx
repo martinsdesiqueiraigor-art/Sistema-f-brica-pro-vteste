@@ -571,7 +571,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
     }
 
     setScanFeedback({
-      mensagem: `Código "${rawCode}" não reconhecido (use OP-001, FPRO:ETAPA:OP-001:10, SR-01 ou matrícula).`,
+      mensagem: `Código "${rawCode}" não reconhecido (use 0001.002, 0001.002:10, SR-01 ou matrícula).`,
       tipo: 'warning',
     });
   };
@@ -678,7 +678,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
               data-scanner-input="true"
               value={scannerInputText}
               onChange={(e) => setScannerInputText(e.target.value)}
-              placeholder="Bipe crachá, OP (OP-001), Etapa ou Máquina (SR-01) e pressione Enter..."
+              placeholder="Bipe crachá, OP (0001.002), Etapa ou Máquina (SR-01) e pressione Enter..."
               className="w-full pl-9 pr-3 py-2.5 min-h-[46px] rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono text-slate-800 dark:text-slate-100 outline-none focus:ring-2 focus:ring-amber-500 shadow-inner"
             />
           </div>

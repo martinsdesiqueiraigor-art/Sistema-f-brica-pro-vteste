@@ -3,7 +3,9 @@ import {
   calcularReservasOp,
   explodirNecessidadesBomMultinivel,
   gerarEtapasDaOp,
+  idOpFilha,
   liberarReservasOpNoEstoque,
+  proximoIdOpPai,
   recalcularOpAoEditarLote,
   round3,
 } from '../domain';
@@ -94,9 +96,7 @@ export const pcpService = {
     }
 
     // Criação de nova OP (com suporte a BOM Multinível & OPs Filhas)
-    const idsNum = state.ordens.map((o) => parseInt(o.id.replace(/\D/g, ''), 10) || 0);
-    let proximoNum = Math.max(0, ...idsNum) + 1;
-    const novoId = `OP-${String(proximoNum).padStart(3, '0')}`;
+    const novoId = proximoIdOpPai(state.ordens.map((o) => o.id));
 
     const prodSel = state.produtos.find(
       (p) => p.id === dados.produtoId || p.nome.toLowerCase() === dados.produto.toLowerCase()
@@ -146,7 +146,7 @@ export const pcpService = {
       id: novoId,
       produto: dados.produto,
       produtoId: prodSel?.id ?? dados.produtoId,
-      numeroDesenho: prodSel?.numeroDesenho || `DES-${String(proximoNum).padStart(3, '0')}`,
+      numeroDesenho: prodSel?.numeroDesenho,
       serie: dados.serie || 'Série Padrão',
       quantidade: dados.quantidade,
       dataInicio: dados.dataInicio,
@@ -168,8 +168,7 @@ export const pcpService = {
     const filhasCriadas: OrdemProducao[] = [];
     if (explosao.ehMultinivel) {
       explosao.componentesFilhos.forEach((comp, idx) => {
-        proximoNum += 1;
-        const filhaId = `OP-${String(proximoNum).padStart(3, '0')}`;
+        const filhaId = idOpFilha(novoId, idx + 1);
         const resFilha = calcularReservasOp({
           bom: comp.bom,
           materiais: workingMateriais,
@@ -189,7 +188,7 @@ export const pcpService = {
           id: filhaId,
           produto: comp.produtoNome,
           produtoId: comp.produtoId,
-          numeroDesenho: comp.numeroDesenho || `DES-${String(proximoNum).padStart(3, '0')}`,
+          numeroDesenho: comp.numeroDesenho,
           serie: dados.serie || 'Série Padrão',
           quantidade: comp.quantidadeTotal,
           dataInicio: dados.dataInicio,

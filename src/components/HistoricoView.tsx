@@ -273,7 +273,7 @@ export const HistoricoView: React.FC<Props> = ({
                   type="text"
                   value={busca}
                   onChange={(e) => setBusca(e.target.value)}
-                  placeholder="Ex: OP-001, Haste, CNC-01..."
+                  placeholder="Ex: 0001.002, Haste, TR-01..."
                   className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs"
                 />
               </div>

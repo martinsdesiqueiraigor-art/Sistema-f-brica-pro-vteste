@@ -11,6 +11,7 @@ import {
   calcularProdutividadeOperadores,
 } from '../src/domain/indicadores.ts';
 import { calcularCargaMaquinasAPS } from '../src/domain/aps.ts';
+import { ehNumeroDesenhoValido, idOpFilha, proximoIdOpPai } from '../src/domain/numeracao.ts';
 import type { AuthenticatedRequest, UserRole } from './auth.ts';
 import {
   constantTimeMatch,
@@ -2099,19 +2100,12 @@ export const createApiRouter = (): Router => {
         const idsRows = db
           .prepare('SELECT id FROM ordens_producao')
           .all() as Array<{ id: string }>;
-        let maxNum = idsRows.reduce((acc, r) => {
-          const m = String(r.id).match(/^OP-(\d+)$/i);
-          const n = m ? parseInt(m[1], 10) : parseInt(String(r.id).replace(/\D/g, ''), 10) || 0;
-          return Math.max(acc, n);
-        }, 0);
-
-        const nextOpId = () => {
-          maxNum += 1;
-          return {
-            id: `OP-${String(maxNum).padStart(3, '0')}`,
-            des: `DES-${String(maxNum).padStart(3, '0')}`,
-          };
-        };
+        const idOpPaiNova = proximoIdOpPai(idsRows.map((r) => String(r.id)));
+        let contadorFilhas = 0;
+        const nextOpId = (ehFilha = false) => ({
+          id: ehFilha ? idOpFilha(idOpPaiNova, ++contadorFilhas) : idOpPaiNova,
+          des: null as string | null,
+        });
 
         const prodRow = produtoId
           ? (db
@@ -2204,7 +2198,7 @@ export const createApiRouter = (): Router => {
             calcularReservasDiretasDb(sub.componente_produto_id, compNome, qtdFilha);
           if (statusEstoqueFilha !== 'Liberado') algumaPendente = true;
 
-          const filhaIdent = nextOpId();
+          const filhaIdent = nextOpId(true);
           filhasCriadas.push(filhaIdent.id);
 
           db.prepare(
@@ -2570,17 +2564,26 @@ export const createApiRouter = (): Router => {
         ? String(body.tipoItem || 'acabado')
         : 'acabado';
       const spec = String(body.spec || '').trim();
+      const numeroDesenho = String(body.numeroDesenho || '').trim() || null;
 
       if (!nome || !codigo) {
         return sendApiError(res, 400, 'PRODUTO_INVALIDO', 'Nome e código são obrigatórios.');
+      }
+      if (numeroDesenho && !ehNumeroDesenhoValido(numeroDesenho)) {
+        return sendApiError(
+          res,
+          400,
+          'DESENHO_INVALIDO',
+          'Nº do desenho deve seguir o formato família.tipo.desenho, ex.: 001.002.001.'
+        );
       }
 
       const db = getDb();
       if (id) {
         const snapshot = withTransactionSync(db, () => {
           db.prepare(
-            'UPDATE produtos SET nome = ?, codigo = ?, categoria = ?, tipo_item = ?, spec = ? WHERE id = ?'
-          ).run(nome, codigo, categoria, tipoItem, spec, id);
+            'UPDATE produtos SET nome = ?, codigo = ?, numero_desenho = ?, categoria = ?, tipo_item = ?, spec = ? WHERE id = ?'
+          ).run(nome, codigo, numeroDesenho, categoria, tipoItem, spec, id);
           appendAudit(db, req.user!.name, 'Produto Atualizado', `${nome} (${codigo}) [${tipoItem}]`);
           return buildFullSnapshot(db);
         });
@@ -2594,16 +2597,9 @@ export const createApiRouter = (): Router => {
       }
 
       const snapshot = withTransactionSync(db, () => {
-        const info = db
-          .prepare(
-            'INSERT INTO produtos (nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)'
-          )
-          .run(nome, codigo, 'DES-000', categoria, tipoItem, spec);
-        const newId = Number(info.lastInsertRowid);
-        db.prepare('UPDATE produtos SET numero_desenho = ? WHERE id = ?').run(
-          `DES-${String(newId).padStart(3, '0')}`,
-          newId
-        );
+        db.prepare(
+          'INSERT INTO produtos (nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)'
+        ).run(nome, codigo, numeroDesenho, categoria, tipoItem, spec);
         appendAudit(db, req.user!.name, 'Novo Produto Cadastrado', `${nome} (${codigo}) [${tipoItem}]`);
         return buildFullSnapshot(db);
       });

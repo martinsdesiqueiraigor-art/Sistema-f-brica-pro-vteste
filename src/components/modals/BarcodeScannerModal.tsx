@@ -297,7 +297,7 @@ export const BarcodeScannerModal: React.FC<Props> = ({
                 data-scanner-input="true"
                 value={manualInput}
                 onChange={(e) => setManualInput(e.target.value)}
-                placeholder="Ex: OP-001, FPRO:ETAPA:OP-001:10, SR-01 ou 1024"
+                placeholder="Ex: 0001.002, 0001.002:10, SR-01 ou 1024"
                 className="w-full pl-9 pr-3 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-mono outline-none focus:ring-2 focus:ring-amber-500"
               />
             </div>
