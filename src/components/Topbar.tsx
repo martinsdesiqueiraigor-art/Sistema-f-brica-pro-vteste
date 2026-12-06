@@ -130,7 +130,7 @@ export const Topbar: React.FC<Props> = ({
         {/* Badge Licença PRO */}
         <div className="hidden lg:flex items-center gap-1.5 px-2 py-1 bg-slate-800/80 border border-slate-700 rounded-full text-[11px] font-semibold text-slate-300">
           <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-          <span>PRO Empresarial</span>
+          <span>Plataforma Casillas</span>
         </div>
 
         {/* Alternar Tema */}

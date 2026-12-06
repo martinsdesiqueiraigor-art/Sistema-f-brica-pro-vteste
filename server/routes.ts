@@ -916,7 +916,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_MAQUINA_PARADA',
-              message: `⛔ Máquina ${codigoMaquina} está parada no momento por: ${parada.motivo}! Retome a máquina antes de apontar.`,
+              message: `Máquina ${codigoMaquina} está parada no momento por: ${parada.motivo}! Retome a máquina antes de apontar.`,
             };
           }
 
@@ -931,7 +931,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_MAQUINA_OCUPADA',
-              message: `⛔ Máquina ${codigoMaquina} já está ocupada na OP ${ocupada.op_id} (Etapa ${ocupada.numero_etapa} - Operador: ${ocupada.operador_nome})!`,
+              message: `Máquina ${codigoMaquina} já está ocupada na OP ${ocupada.op_id} (Etapa ${ocupada.numero_etapa} - Operador: ${ocupada.operador_nome})!`,
             };
           }
 
@@ -977,7 +977,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_ETAPA_CONCLUIDA',
-              message: `⛔ A Etapa ${numeroEtapa} (${etapaAtual.descricao_etapa}) já está 100% concluída com saldo residual zero!`,
+              message: `A Etapa ${numeroEtapa} (${etapaAtual.descricao_etapa}) já está 100% concluída com saldo residual zero!`,
             };
           }
 
@@ -988,7 +988,7 @@ export const createApiRouter = (): Router => {
                 throw {
                   status: 409,
                   code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
-                  message: `⛔ ${lib.motivoBloqueio}`,
+                  message: `${lib.motivoBloqueio}`,
                 };
               }
               if (lib.modo === 'jogo_completo') {
@@ -1002,7 +1002,7 @@ export const createApiRouter = (): Router => {
                   throw {
                     status: 409,
                     code: 'MES_MONTAGEM_SEM_SALDO_FILHAS',
-                    message: `⛔ Montagem bloqueada: você já apontou ${jaApontado} cj nesta etapa e há ${lib.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
+                    message: `Montagem bloqueada: você já apontou ${jaApontado} cj nesta etapa e há ${lib.qtdJogosLiberados} jogo(s) completo(s) liberado(s) pelas OPs filhas.`,
                   };
                 }
               }
@@ -1014,7 +1014,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_FLUXO_BLOQUEADO',
-              message: `⛔ Etapa ${numeroEtapa} Bloqueada: A Etapa anterior ${ant.numero_etapa} (${ant.descricao_etapa}) ainda está 'Pendente'. Inicie a etapa anterior antes de iniciar esta etapa!`,
+              message: `Etapa ${numeroEtapa} Bloqueada: A Etapa anterior ${ant.numero_etapa} (${ant.descricao_etapa}) ainda está 'Pendente'. Inicie a etapa anterior antes de iniciar esta etapa!`,
             };
           }
 
@@ -1240,7 +1240,7 @@ export const createApiRouter = (): Router => {
           res,
           400,
           'MES_QTD_NEGATIVA',
-          '⛔ Quantidades de peças boas e refugos não podem ser negativas.'
+          'Quantidades de peças boas e refugos não podem ser negativas.'
         );
       }
       if (qtdBoas === 0 && refugo === 0) {
@@ -1248,7 +1248,7 @@ export const createApiRouter = (): Router => {
           res,
           400,
           'MES_QTD_ZERO',
-          '⚠️ Informe ao menos 1 peça boa aprovada ou 1 refugo.'
+          'Informe ao menos 1 peça boa aprovada ou 1 refugo.'
         );
       }
       if (refugo > 0 && !motivoRefugo) {
@@ -1256,7 +1256,7 @@ export const createApiRouter = (): Router => {
           res,
           422,
           'MES_REFUGO_SEM_MOTIVO',
-          '⚠️ Motivo do refugo é obrigatório para garantir o controle de qualidade e rastreabilidade.'
+          'Motivo do refugo é obrigatório para garantir o controle de qualidade e rastreabilidade.'
         );
       }
 
@@ -1294,7 +1294,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
-              message: `⛔ ${liberacaoFechamento.motivoBloqueio}`,
+              message: `${liberacaoFechamento.motivoBloqueio}`,
             };
           }
 
@@ -1308,7 +1308,7 @@ export const createApiRouter = (): Router => {
             throw {
               status: 409,
               code: 'MES_TETO_EXCEDIDO',
-              message: `⛔ Apontamento Bloqueado: Quantidade informada (${totalAgora}) excede o saldo disponível (${maximo} peças) — ${origem}.`,
+              message: `Apontamento Bloqueado: Quantidade informada (${totalAgora}) excede o saldo disponível (${maximo} peças) — ${origem}.`,
             };
           }
 
@@ -1334,14 +1334,14 @@ export const createApiRouter = (): Router => {
 
           const notifications = [
             {
-              mensagem: `✅ Apontamento concluído: ${qtdBoas} peças boas e ${refugo} refugo(s) apontados na OP ${ap.op_id}!`,
+              mensagem: `Apontamento concluído: ${qtdBoas} peças boas e ${refugo} refugo(s) apontados na OP ${ap.op_id}!`,
               tipo: 'success',
             },
           ];
           if (baixas.length > 0) {
             const resumo = baixas.map((b) => `${b.qtd} ${b.unidade} de ${b.nome}`).join(', ');
             notifications.push({
-              mensagem: `📦 Baixa Automática de Estoque (Backflush): ${resumo} baixados do almoxarifado!`,
+              mensagem: `Baixa Automática de Estoque (Backflush): ${resumo} baixados do almoxarifado!`,
               tipo: 'success',
             });
           }
@@ -1421,8 +1421,8 @@ export const createApiRouter = (): Router => {
           {
             mensagem:
               result.qtdFechados > 0
-                ? `🕒 Fim de turno aplicado: ${result.qtdFechados} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
-                : '🕒 Nenhum apontamento em aberto encontrado para fechamento de turno.',
+                ? `Fim de turno aplicado: ${result.qtdFechados} apontamento(s) em aberto enviado(s) para a Fila de Validação do Supervisor.`
+                : 'Nenhum apontamento em aberto encontrado para fechamento de turno.',
             tipo: result.qtdFechados > 0 ? 'warning' : 'success',
           },
         ],
@@ -1446,7 +1446,7 @@ export const createApiRouter = (): Router => {
           res,
           400,
           'MES_QTD_NEGATIVA',
-          '⛔ Quantidades de peças boas e refugos não podem ser negativas.'
+          'Quantidades de peças boas e refugos não podem ser negativas.'
         );
       }
       if (refugo > 0 && !motivoRefugo) {
@@ -1454,7 +1454,7 @@ export const createApiRouter = (): Router => {
           res,
           422,
           'MES_REFUGO_SEM_MOTIVO',
-          '⚠️ Informe o motivo do refugo antes de aprovar.'
+          'Informe o motivo do refugo antes de aprovar.'
         );
       }
 
@@ -1493,7 +1493,7 @@ export const createApiRouter = (): Router => {
               throw {
                 status: 409,
                 code: 'MES_MONTAGEM_BLOQUEADA_FILHAS',
-                message: `⛔ ${liberacao.motivoBloqueio}`,
+                message: `${liberacao.motivoBloqueio}`,
               };
             }
             const { maximo, origem } = getLimiteMaximoApontamentoDb(
@@ -1505,7 +1505,7 @@ export const createApiRouter = (): Router => {
               throw {
                 status: 409,
                 code: 'MES_TETO_EXCEDIDO',
-                message: `⛔ Quantidade aprovada (${totalAgora}) excede o saldo disponível (${maximo} peças) — ${origem}.`,
+                message: `Quantidade aprovada (${totalAgora}) excede o saldo disponível (${maximo} peças) — ${origem}.`,
               };
             }
           }
@@ -1542,14 +1542,14 @@ export const createApiRouter = (): Router => {
 
           const notifications = [
             {
-              mensagem: `✅ Apontamento #${apontamentoId} (OP ${ap.op_id}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
+              mensagem: `Apontamento #${apontamentoId} (OP ${ap.op_id}) aprovado com ${qtdBoas} boas e ${refugo} refugo(s)!`,
               tipo: 'success',
             },
           ];
           if (baixas.length > 0) {
             const resumo = baixas.map((b) => `${b.qtd} ${b.unidade} de ${b.nome}`).join(', ');
             notifications.push({
-              mensagem: `📦 Backflush aplicado na aprovação: ${resumo}.`,
+              mensagem: `Backflush aplicado na aprovação: ${resumo}.`,
               tipo: 'success',
             });
           }
@@ -1580,7 +1580,7 @@ export const createApiRouter = (): Router => {
           res,
           422,
           'JUSTIFICATIVA_OBRIGATORIA',
-          '⚠️ Informe a justificativa do supervisor para rejeitar o apontamento.'
+          'Informe a justificativa do supervisor para rejeitar o apontamento.'
         );
       }
 
@@ -1650,7 +1650,7 @@ export const createApiRouter = (): Router => {
           data: snapshot,
           notifications: [
             {
-              mensagem: `❌ Apontamento #${apontamentoId} rejeitado e registrado na auditoria.`,
+              mensagem: `Apontamento #${apontamentoId} rejeitado e registrado na auditoria.`,
               tipo: 'warning',
             },
           ],
@@ -1705,7 +1705,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `🚨 Parada acionada em ${codigoMaquina}: ${motivo}`, tipo: 'error' }],
+        notifications: [{ mensagem: `Parada acionada em ${codigoMaquina}: ${motivo}`, tipo: 'error' }],
       });
     }
   );
@@ -1742,7 +1742,7 @@ export const createApiRouter = (): Router => {
           res,
           422,
           'PARADA_COMENTARIO_OBRIGATORIO',
-          `⚠️ Esta parada durou ${elapsedMin} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`
+          `Esta parada durou ${elapsedMin} min (limite configurado: ${minMinutos} min). Informe um comentário técnico antes de retomar.`
         );
       }
 
@@ -1768,7 +1768,7 @@ export const createApiRouter = (): Router => {
         data: snapshot,
         notifications: [
           {
-            mensagem: `🔧 Produção retomada com sucesso na máquina ${parada.codigo_maquina}!`,
+            mensagem: `Produção retomada com sucesso na máquina ${parada.codigo_maquina}!`,
             tipo: 'success',
           },
         ],
@@ -2086,8 +2086,8 @@ export const createApiRouter = (): Router => {
           notifications: [
             {
               mensagem: out.houveReabertura
-                ? `🔄 Lote da OP ${opId} alterado para ${quantidade} un. Status reaberto para PRODUÇÃO e progresso recalculado para ${out.progressoFinal}%!`
-                : `✏️ Ordem de Produção ${opId} atualizada com sucesso!`,
+                ? `Lote da OP ${opId} alterado para ${quantidade} un. Status reaberto para PRODUÇÃO e progresso recalculado para ${out.progressoFinal}%!`
+                : `Ordem de Produção ${opId} atualizada com sucesso!`,
               tipo: out.houveReabertura ? 'warning' : 'success',
             },
           ],
@@ -2287,8 +2287,8 @@ export const createApiRouter = (): Router => {
           {
             mensagem:
               created.filhasCriadas.length > 0
-                ? `✅ OP Pai ${created.novoId} e ${created.filhasCriadas.length} OPs filhas (${created.filhasCriadas.join(', ')}) criadas! ${!created.algumaPendente ? 'Materiais reservados.' : '⚠️ Atenção: há pendência de matéria-prima em componente.'}`
-                : `✅ Nova OP ${created.novoId} criada! ${!created.algumaPendente ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
+                ? `OP Pai ${created.novoId} e ${created.filhasCriadas.length} OPs filhas (${created.filhasCriadas.join(', ')}) criadas! ${!created.algumaPendente ? 'Materiais reservados.' : 'Atenção: há pendência de matéria-prima em componente.'}`
+                : `Nova OP ${created.novoId} criada! ${!created.algumaPendente ? 'Insumos 100% reservados no estoque.' : 'Alerta: Pendente de matéria-prima no almoxarifado.'}`,
             tipo: !created.algumaPendente ? 'success' : 'warning',
           },
         ],
@@ -2367,7 +2367,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `🎉 Ordem ${id} concluída com sucesso!`, tipo: 'success' }],
+        notifications: [{ mensagem: `Ordem ${id} concluída com sucesso!`, tipo: 'success' }],
       });
     }
   );
@@ -2406,7 +2406,7 @@ export const createApiRouter = (): Router => {
         data: snapshot,
         notifications: [
           {
-            mensagem: `📋 Ordem ${id} movida para ${novoStatus.toUpperCase()}`,
+            mensagem: `Ordem ${id} movida para ${novoStatus.toUpperCase()}`,
             tipo: 'success',
           },
         ],
@@ -2468,7 +2468,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: snapshot,
         notifications: [
-          { mensagem: `🗑️ Ordem ${opId} excluída e reservas liberadas!`, tipo: 'warning' },
+          { mensagem: `Ordem ${opId} excluída e reservas liberadas!`, tipo: 'warning' },
         ],
       });
     }
@@ -2506,7 +2506,7 @@ export const createApiRouter = (): Router => {
           ok: true,
           data: snapshot,
           notifications: [
-            { mensagem: `✏️ Ordem de Serviço ${osId} atualizada!`, tipo: 'success' },
+            { mensagem: `Ordem de Serviço ${osId} atualizada!`, tipo: 'success' },
           ],
         });
       }
@@ -2529,7 +2529,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: created.snapshot,
         notifications: [
-          { mensagem: `✅ Nova OS ${created.novoId} gerada para ${cliente}!`, tipo: 'success' },
+          { mensagem: `Nova OS ${created.novoId} gerada para ${cliente}!`, tipo: 'success' },
         ],
       });
     }
@@ -2549,7 +2549,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `🗑️ OS ${id} excluída!`, tipo: 'warning' }],
+        notifications: [{ mensagem: `OS ${id} excluída!`, tipo: 'warning' }],
       });
     }
   );
@@ -2588,7 +2588,7 @@ export const createApiRouter = (): Router => {
           ok: true,
           data: snapshot,
           notifications: [
-            { mensagem: `✏️ Produto "${nome}" atualizado no catálogo!`, tipo: 'success' },
+            { mensagem: `Produto "${nome}" atualizado no catálogo!`, tipo: 'success' },
           ],
         });
       }
@@ -2612,7 +2612,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: snapshot,
         notifications: [
-          { mensagem: `✅ Produto "${nome}" cadastrado com sucesso!`, tipo: 'success' },
+          { mensagem: `Produto "${nome}" cadastrado com sucesso!`, tipo: 'success' },
         ],
       });
     }
@@ -2639,7 +2639,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: snapshot,
         notifications: [
-          { mensagem: `🗑️ Produto "${prod.nome}" excluído do catálogo!`, tipo: 'warning' },
+          { mensagem: `Produto "${prod.nome}" excluído do catálogo!`, tipo: 'warning' },
         ],
       });
     }
@@ -2672,7 +2672,7 @@ export const createApiRouter = (): Router => {
       return res.status(201).json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `✅ Roteiro criado para "${produtoNome}"!`, tipo: 'success' }],
+        notifications: [{ mensagem: `Roteiro criado para "${produtoNome}"!`, tipo: 'success' }],
       });
     }
   );
@@ -2691,7 +2691,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Roteiro do produto excluído!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Roteiro do produto excluído!', tipo: 'warning' }],
       });
     }
   );
@@ -2719,7 +2719,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: snapshot,
         notifications: [
-          { mensagem: `✅ Componente "${nomeComponente}" adicionado ao roteiro!`, tipo: 'success' },
+          { mensagem: `Componente "${nomeComponente}" adicionado ao roteiro!`, tipo: 'success' },
         ],
       });
     }
@@ -2738,7 +2738,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Componente excluído do roteiro!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Componente excluído do roteiro!', tipo: 'warning' }],
       });
     }
   );
@@ -2779,7 +2779,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `⚙️ Operação "${titulo}" salva no roteiro!`, tipo: 'success' }],
+        notifications: [{ mensagem: `Operação "${titulo}" salva no roteiro!`, tipo: 'success' }],
       });
     }
   );
@@ -2797,7 +2797,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Operação excluída do roteiro!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Operação excluída do roteiro!', tipo: 'warning' }],
       });
     }
   );
@@ -2872,8 +2872,8 @@ export const createApiRouter = (): Router => {
         notifications: [
           {
             mensagem: id
-              ? `✏️ Estrutura BoM de "${nome}" atualizada!`
-              : `✅ BoM criada para "${nome}"!`,
+              ? `Estrutura BoM de "${nome}" atualizada!`
+              : `BoM criada para "${nome}"!`,
             tipo: 'success',
           },
         ],
@@ -2894,7 +2894,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ BoM excluída!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'BoM excluída!', tipo: 'warning' }],
       });
     }
   );
@@ -2928,7 +2928,7 @@ export const createApiRouter = (): Router => {
         return res.json({
           ok: true,
           data: snapshot,
-          notifications: [{ mensagem: `✏️ Centro "${nome}" atualizado!`, tipo: 'success' }],
+          notifications: [{ mensagem: `Centro "${nome}" atualizado!`, tipo: 'success' }],
         });
       }
 
@@ -2950,7 +2950,7 @@ export const createApiRouter = (): Router => {
         data: created.snapshot,
         notifications: [
           {
-            mensagem: `✅ Novo centro "${nome}" cadastrado com código ${created.codigo}!`,
+            mensagem: `Novo centro "${nome}" cadastrado com código ${created.codigo}!`,
             tipo: 'success',
           },
         ],
@@ -2972,7 +2972,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Centro excluído!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Centro excluído!', tipo: 'warning' }],
       });
     }
   );
@@ -3013,8 +3013,8 @@ export const createApiRouter = (): Router => {
         notifications: [
           {
             mensagem: id
-              ? '✏️ Laudo de inspeção atualizado!'
-              : `✅ Nova inspeção registrada (${resultado})!`,
+              ? 'Laudo de inspeção atualizado!'
+              : `Nova inspeção registrada (${resultado})!`,
             tipo: 'success',
           },
         ],
@@ -3035,7 +3035,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Inspeção excluída!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Inspeção excluída!', tipo: 'warning' }],
       });
     }
   );
@@ -3084,8 +3084,8 @@ export const createApiRouter = (): Router => {
         notifications: [
           {
             mensagem: id
-              ? `✏️ Item "${nome}" atualizado no estoque!`
-              : `✅ Material "${nome}" adicionado ao almoxarifado!`,
+              ? `Item "${nome}" atualizado no estoque!`
+              : `Material "${nome}" adicionado ao almoxarifado!`,
             tipo: 'success',
           },
         ],
@@ -3171,7 +3171,7 @@ export const createApiRouter = (): Router => {
           data: result.snapshot,
           notifications: [
             {
-              mensagem: `📊 ${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${quantidade} ${result.unidade} de "${result.nome}" registrada!`,
+              mensagem: `${tipo === 'entrada' ? 'Entrada' : 'Saída'} de ${quantidade} ${result.unidade} de "${result.nome}" registrada!`,
               tipo: 'success',
             },
           ],
@@ -3199,7 +3199,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🗑️ Material excluído!', tipo: 'warning' }],
+        notifications: [{ mensagem: 'Material excluído!', tipo: 'warning' }],
       });
     }
   );
@@ -3214,7 +3214,7 @@ export const createApiRouter = (): Router => {
     return res.json({
       ok: true,
       data: snapshot,
-      notifications: [{ mensagem: '🗑️ Histórico de auditoria limpo!', tipo: 'warning' }],
+      notifications: [{ mensagem: 'Histórico de auditoria limpo!', tipo: 'warning' }],
     });
   });
 
@@ -3231,7 +3231,7 @@ export const createApiRouter = (): Router => {
           res,
           400,
           'BACKUP_INVALIDO',
-          '❌ Arquivo de backup inválido ou corrompido!'
+          'Arquivo de backup inválido ou corrompido!'
         );
       }
 
@@ -3240,7 +3240,7 @@ export const createApiRouter = (): Router => {
           res,
           400,
           'BACKUP_INVALIDO',
-          '❌ Estrutura de backup inválida!'
+          'Estrutura de backup inválida!'
         );
       }
 
@@ -3599,7 +3599,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: '🎉 Backup importado para SQLite com sucesso!', tipo: 'success' }],
+        notifications: [{ mensagem: 'Backup importado para SQLite com sucesso!', tipo: 'success' }],
       });
     }
   );
@@ -3705,7 +3705,7 @@ export const createApiRouter = (): Router => {
           data: snapshot,
           notifications: [
             {
-              mensagem: `📐 Desenho "${nomeArquivo}" anexado com sucesso a ${prod.nome}!`,
+              mensagem: `Desenho "${nomeArquivo}" anexado com sucesso a ${prod.nome}!`,
               tipo: 'success',
             },
           ],
@@ -3788,7 +3788,7 @@ export const createApiRouter = (): Router => {
       return res.json({
         ok: true,
         data: snapshot,
-        notifications: [{ mensagem: `🗑️ Desenho "${row.nome_arquivo}" removido.`, tipo: 'warning' }],
+        notifications: [{ mensagem: `Desenho "${row.nome_arquivo}" removido.`, tipo: 'warning' }],
       });
     }
   );
@@ -3869,7 +3869,7 @@ export const createApiRouter = (): Router => {
         data: snapshot,
         notifications: [
           {
-            mensagem: `⚙️ Parâmetros atualizados: Fim de Turno ${fimTurno} | Parada >= ${comentarioParadaMin} min.`,
+            mensagem: `Parâmetros atualizados: Fim de Turno ${fimTurno} | Parada >= ${comentarioParadaMin} min.`,
             tipo: 'success',
           },
         ],
@@ -4120,7 +4120,7 @@ export const createApiRouter = (): Router => {
         data: snapshot,
         notifications: [
           {
-            mensagem: `📅 Cronograma da OP ${id} atualizado (${nextDataInicio} · ${nextPrioridade.toUpperCase()})!`,
+            mensagem: `Cronograma da OP ${id} atualizado (${nextDataInicio} · ${nextPrioridade.toUpperCase()})!`,
             tipo: 'success',
           },
         ],
@@ -4321,7 +4321,7 @@ export const createApiRouter = (): Router => {
         saude: buildSaudeInfo(db),
         notifications: [
           {
-            mensagem: `💾 Backup físico "${fileName}" gerado no servidor (${Math.round(tamanhoBytes / 1024)} KB)!`,
+            mensagem: `Backup físico "${fileName}" gerado no servidor (${Math.round(tamanhoBytes / 1024)} KB)!`,
             tipo: 'success',
           },
         ],
@@ -4405,7 +4405,7 @@ export const createApiRouter = (): Router => {
       ok: true,
       data: snapshot,
       notifications: [
-        { mensagem: '🔄 Dados restaurados para os valores padrão de fábrica!', tipo: 'warning' },
+        { mensagem: 'Dados restaurados para os valores padrão de fábrica!', tipo: 'warning' },
       ],
     });
   });

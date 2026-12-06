@@ -61,7 +61,7 @@ export const pcpService = {
 
       if (houveReabertura) {
         notifications.push({
-          mensagem: `🔄 Lote da OP ${dados.id} alterado para ${dados.quantidade} un. Status reaberto para PRODUÇÃO e progresso recalculado para ${progressoFinal}%!`,
+          mensagem: `Lote da OP ${dados.id} alterado para ${dados.quantidade} un. Status reaberto para PRODUÇÃO e progresso recalculado para ${progressoFinal}%!`,
           tipo: 'warning',
         });
         nextAudit = appendAuditEntry(
@@ -72,7 +72,7 @@ export const pcpService = {
         );
       } else {
         notifications.push({
-          mensagem: `✏️ Ordem de Produção ${dados.id} atualizada com sucesso!`,
+          mensagem: `Ordem de Produção ${dados.id} atualizada com sucesso!`,
           tipo: 'success',
         });
         nextAudit = appendAuditEntry(
@@ -242,8 +242,8 @@ export const pcpService = {
       notifications: [
         {
           mensagem: explosao.ehMultinivel
-            ? `✅ OP Pai ${novoId} criada com ${filhasCriadas.length} OP(s) filha(s) (${filhasCriadas.map((f) => f.id).join(', ')})! ${tudoLiberado ? 'Matérias-primas reservadas.' : '⚠️ Há pendência de matéria-prima em algum nível.'}`
-            : `✅ Nova OP ${novoId} criada! ${statusEstoquePai === 'Liberado' ? 'Insumos 100% reservados no estoque.' : '⚠️ Alerta: Pendente de matéria-prima no almoxarifado.'}`,
+            ? `OP Pai ${novoId} criada com ${filhasCriadas.length} OP(s) filha(s) (${filhasCriadas.map((f) => f.id).join(', ')})! ${tudoLiberado ? 'Matérias-primas reservadas.' : 'Há pendência de matéria-prima em algum nível.'}`
+            : `Nova OP ${novoId} criada! ${statusEstoquePai === 'Liberado' ? 'Insumos 100% reservados no estoque.' : 'Alerta: Pendente de matéria-prima no almoxarifado.'}`,
           tipo: tudoLiberado ? 'success' : 'warning',
         },
       ],
@@ -349,7 +349,7 @@ export const pcpService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `🎉 Ordem ${alvo.id} concluída com sucesso!`, tipo: 'success' },
+        { mensagem: `Ordem ${alvo.id} concluída com sucesso!`, tipo: 'success' },
       ],
     };
   },
@@ -397,8 +397,8 @@ export const pcpService = {
         {
           mensagem:
             filhas.length > 0
-              ? `🗑️ Ordem ${id} e ${filhas.length} OP(s) filha(s) excluídas e reservas liberadas!`
-              : `🗑️ Ordem ${id} excluída e reservas liberadas!`,
+              ? `Ordem ${id} e ${filhas.length} OP(s) filha(s) excluídas e reservas liberadas!`
+              : `Ordem ${id} excluída e reservas liberadas!`,
           tipo: 'warning',
         },
       ],
@@ -444,7 +444,7 @@ export const pcpService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `📋 Ordem ${alvo.id} movida para ${novoStatus.toUpperCase()}`,
+          mensagem: `Ordem ${alvo.id} movida para ${novoStatus.toUpperCase()}`,
           tipo: 'success',
         },
       ],
@@ -518,7 +518,7 @@ export const pcpService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `📅 Cronograma da OP ${id} atualizado (${nextInicio} · ${nextPrioridade.toUpperCase()})!`,
+          mensagem: `Cronograma da OP ${id} atualizado (${nextInicio} · ${nextPrioridade.toUpperCase()})!`,
           tipo: 'success',
         },
       ],
@@ -554,7 +554,7 @@ export const pcpService = {
         ok: true,
         data: nextState,
         notifications: [
-          { mensagem: `✏️ Ordem de Serviço ${dados.id} atualizada!`, tipo: 'success' },
+          { mensagem: `Ordem de Serviço ${dados.id} atualizada!`, tipo: 'success' },
         ],
       };
     }
@@ -590,7 +590,7 @@ export const pcpService = {
       ok: true,
       data: nextState,
       notifications: [
-        { mensagem: `✅ Nova OS ${novoId} gerada para ${dados.cliente}!`, tipo: 'success' },
+        { mensagem: `Nova OS ${novoId} gerada para ${dados.cliente}!`, tipo: 'success' },
       ],
     };
   },
@@ -615,7 +615,7 @@ export const pcpService = {
     return {
       ok: true,
       data: nextState,
-      notifications: [{ mensagem: `🗑️ OS ${id} excluída!`, tipo: 'warning' }],
+      notifications: [{ mensagem: `OS ${id} excluída!`, tipo: 'warning' }],
     };
   },
 };
