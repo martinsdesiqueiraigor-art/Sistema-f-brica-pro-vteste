@@ -599,7 +599,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
               </span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5 flex items-center gap-2">
-              <span>🏭 Terminal MES Chão de Fábrica</span>
+              <span>Terminal MES Chão de Fábrica</span>
               <span>•</span>
               <span className="text-emerald-400 font-medium">{operadorAtivo.turno}</span>
             </p>

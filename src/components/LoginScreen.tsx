@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Factory, Lock, ShieldCheck, User, AlertCircle, KeyRound } from 'lucide-react';
+import { Lock, ShieldCheck, User, AlertCircle, KeyRound } from 'lucide-react';
 import { AuthStatusResponse } from '../services';
+import { CasillasSimbolo } from './brand/CasillasLogo';
 
 interface Props {
   authStatus: AuthStatusResponse;
@@ -63,12 +64,10 @@ export const LoginScreen: React.FC<Props> = ({
     <div className="min-h-screen bg-slate-950 text-slate-100 flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
         <div className="p-6 border-b border-slate-800 bg-slate-900/90 flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-lg shadow-amber-600/20">
-            <Factory className="w-6 h-6" />
-          </div>
+          <CasillasSimbolo className="h-11 w-auto shrink-0" />
           <div>
-            <h1 className="text-lg font-extrabold tracking-tight text-white">
-              Fábrica PRO • MES & PCP
+            <h1 className="text-xl font-extrabold tracking-tight text-white">
+              Casillas <span className="text-amber-500">Fábrica</span>
             </h1>
             <p className="text-xs text-slate-400 mt-0.5">
               {isBootstrapMode

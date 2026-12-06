@@ -61,6 +61,7 @@ import {
 import { GoogleDriveModal } from './components/modals/GoogleDriveModal';
 
 import { CheckCircle2, AlertTriangle, XCircle } from 'lucide-react';
+import { CasillasSimbolo } from './components/brand/CasillasLogo';
 
 export default function App() {
   const store = useFabricaStore();
@@ -143,8 +144,8 @@ export default function App() {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-200 flex items-center justify-center p-6">
         <div className="text-center space-y-2">
-          <div className="text-3xl">🏭</div>
-          <p className="text-sm font-semibold">Conectando ao servidor Fábrica PRO...</p>
+          <CasillasSimbolo className="h-12 w-auto mx-auto" />
+          <p className="text-sm font-semibold">Conectando ao servidor Casillas Fábrica...</p>
         </div>
       </div>
     );

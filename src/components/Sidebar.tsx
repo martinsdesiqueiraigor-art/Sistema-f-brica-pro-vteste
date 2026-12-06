@@ -23,8 +23,10 @@ import {
   BarChart3,
   HeartPulse,
   CalendarClock,
+  ChevronDown,
 } from 'lucide-react';
 import { UsuarioApp } from '../types';
+import { CasillasMarca } from './brand/CasillasLogo';
 
 interface Props {
   paginaAtiva: string;
@@ -65,7 +67,22 @@ export const Sidebar: React.FC<Props> = ({
     onCloseMobile();
   };
 
-  const menuSections = [
+  interface ItemMenu {
+    id: string;
+    rotulo: string;
+    icone: React.ComponentType<{ className?: string }>;
+    count: number | null;
+    alertCount?: number;
+    badgeColor?: string;
+    hidden?: boolean;
+  }
+  interface SecaoMenu {
+    titulo: string;
+    hidden?: boolean;
+    itens: ItemMenu[];
+  }
+
+  const menuSections: SecaoMenu[] = [
     {
       titulo: 'Chão de Fábrica (MES)',
       itens: [
@@ -166,6 +183,48 @@ export const Sidebar: React.FC<Props> = ({
     },
   ];
 
+  const [termo, setTermo] = React.useState('');
+  const buscando = termo.trim().length > 0;
+  const termoNorm = termo.trim().toLowerCase();
+
+  const secaoDaPaginaAtiva = menuSections.find((sec) => sec.itens.some((i) => i.id === paginaAtiva))?.titulo;
+  const [abertos, setAbertos] = React.useState<string[]>(() =>
+    Array.from(new Set([menuSections[0].titulo, secaoDaPaginaAtiva].filter(Boolean) as string[]))
+  );
+  React.useEffect(() => {
+    if (secaoDaPaginaAtiva && !abertos.includes(secaoDaPaginaAtiva)) {
+      setAbertos((prev) => [...prev, secaoDaPaginaAtiva]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [secaoDaPaginaAtiva]);
+
+  const alternarSecao = (titulo: string) => {
+    setAbertos((prev) => (prev.includes(titulo) ? prev.filter((t) => t !== titulo) : [...prev, titulo]));
+  };
+
+  const secoesVisiveis = menuSections
+    .filter((sec) => !sec.hidden)
+    .map((sec) => ({
+      ...sec,
+      itens: sec.itens.filter(
+        (item) => !item.hidden && (!buscando || item.rotulo.toLowerCase().includes(termoNorm))
+      ),
+    }))
+    .filter((sec) => sec.itens.length > 0);
+  const totalResultados = secoesVisiveis.reduce((acc, sec) => acc + sec.itens.length, 0);
+
+  const todosItens = menuSections.filter((s) => !s.hidden).flatMap((s) => s.itens.filter((i) => !i.hidden));
+  const curtos: Record<string, string> = {
+    'terminal-operador': 'Terminal',
+    'painel-andon': 'Andon',
+    dashboard: 'Dashboard',
+    producao: 'OPs',
+  };
+  const atalhos = Object.keys(curtos)
+    .map((id) => todosItens.find((i) => i.id === id))
+    .filter((i): i is ItemMenu => Boolean(i))
+    .map((i) => ({ ...i, curto: curtos[i.id] }));
+
   return (
     <>
       {/* Overlay mobile */}
@@ -180,15 +239,14 @@ export const Sidebar: React.FC<Props> = ({
       {/* Sidebar container */}
       <aside
         id="appSidebar"
-        className={`fixed lg:static top-0 bottom-0 left-0 z-50 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-300 ease-in-out ${
+        className={`fixed lg:static top-0 bottom-0 left-0 z-50 w-[85vw] max-w-80 lg:w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 flex flex-col justify-between transition-transform duration-300 ease-in-out ${
           isOpenMobile ? 'translate-x-0 shadow-2xl' : '-translate-x-full lg:translate-x-0'
         }`}
       >
         {/* Topo no mobile para fechar */}
         <div className="lg:hidden flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/50">
           <div className="flex items-center gap-2">
-            <span className="text-xl">🏭</span>
-            <span className="font-bold text-sm text-slate-800 dark:text-slate-100">Fábrica PRO • MES/PCP</span>
+            <CasillasMarca tamanho="sm" />
           </div>
           <button
             onClick={onCloseMobile}
@@ -198,66 +256,138 @@ export const Sidebar: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Lista de Navegação */}
-        <div className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
-          {menuSections.map((sec, idx) => {
-            if (sec.hidden) return null;
-            return (
-              <div key={idx} className="space-y-1">
-                <div className="px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-                  {sec.titulo}
-                </div>
-                {sec.itens.map((item) => {
-                  if ((item as any).hidden) return null;
+        {/* Busca, atalhos fixados e grupos que expandem */}
+        <div className="flex-1 overflow-y-auto py-3 px-3 space-y-3">
+          <div className="relative">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-blue-500 dark:text-blue-400 pointer-events-none" />
+            <label htmlFor="menuBusca" className="sr-only">
+              Buscar tela
+            </label>
+            <input
+              id="menuBusca"
+              type="search"
+              value={termo}
+              onChange={(e) => setTermo(e.target.value)}
+              placeholder="Buscar tela..."
+              className="w-full h-11 lg:h-9 pl-9 pr-3 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-700 text-base lg:text-sm text-slate-800 dark:text-slate-100 placeholder-slate-400 outline-none focus:border-blue-500"
+            />
+          </div>
+
+          {!buscando && atalhos.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="px-1 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                Fixados
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                {atalhos.map((item) => {
                   const Icon = item.icone;
                   const ativo = paginaAtiva === item.id;
-                  const alertCount = (item as any).alertCount;
-
                   return (
                     <button
                       key={item.id}
-                      id={`menuItem-${item.id}`}
                       type="button"
                       onClick={() => handleClickItem(item.id)}
-                      className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                      className={`relative min-h-16 flex flex-col items-center justify-center gap-1 rounded-xl border text-[11px] font-semibold transition-colors cursor-pointer ${
                         ativo
-                          ? 'bg-slate-800 text-white dark:bg-amber-600 dark:text-white shadow-xs'
-                          : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                          ? 'border-amber-500 bg-amber-500/10 text-slate-900 dark:text-white'
+                          : 'border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200 hover:border-amber-500'
                       }`}
                     >
-                      <div className="flex items-center gap-2.5">
-                        <Icon className={`w-4 h-4 ${ativo ? 'text-amber-400 dark:text-white' : 'text-slate-500 dark:text-slate-400'}`} />
-                        <span>{item.rotulo}</span>
-                      </div>
-
-                      <div className="flex items-center gap-1.5">
-                        {alertCount && alertCount > 0 ? (
-                          <span
-                            className="px-1.5 py-0.2 rounded-full text-[10px] font-bold bg-red-500 text-white flex items-center gap-0.5 animate-pulse"
-                            title={`${alertCount} máquina(s) parada(s)`}
-                          >
-                            <AlertTriangle className="w-2.5 h-2.5" />
-                            {alertCount}
-                          </span>
-                        ) : null}
-
-                        {item.count !== null && item.count !== undefined ? (
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              (item as any).badgeColor
-                                ? (item as any).badgeColor
-                                : ativo
-                                ? 'bg-slate-700 dark:bg-amber-700 text-white'
-                                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
-                            }`}
-                          >
-                            {item.count}
-                          </span>
-                        ) : null}
-                      </div>
+                      <Icon className="w-5 h-5 text-amber-500" />
+                      {item.curto}
+                      {item.alertCount && item.alertCount > 0 ? (
+                        <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                          {item.alertCount}
+                        </span>
+                      ) : null}
                     </button>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {buscando && (
+            <div className="px-1 text-xs text-slate-500 dark:text-slate-400">
+              {totalResultados > 0
+                ? `${totalResultados} resultado(s) em todos os setores`
+                : `Nada encontrado para "${termo}"`}
+            </div>
+          )}
+
+          {secoesVisiveis.map((sec) => {
+            const aberto = buscando || abertos.includes(sec.titulo);
+            const alertasSecao = sec.itens.reduce((acc, item) => acc + (item.alertCount || 0), 0);
+            return (
+              <div key={sec.titulo} className="rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => alternarSecao(sec.titulo)}
+                  aria-expanded={aberto}
+                  className="w-full min-h-11 lg:min-h-9 flex items-center justify-between px-3 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 cursor-pointer"
+                >
+                  <span className="flex items-center gap-2">
+                    {sec.titulo}
+                    {!aberto && alertasSecao > 0 ? (
+                      <span className="px-1.5 rounded-full bg-red-500 text-white text-[10px] normal-case tracking-normal">
+                        {alertasSecao}
+                      </span>
+                    ) : null}
+                  </span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${aberto ? '' : '-rotate-90'}`} />
+                </button>
+                {aberto && (
+                  <div className="p-1 space-y-0.5">
+                    {sec.itens.map((item) => {
+                      const Icon = item.icone;
+                      const ativo = paginaAtiva === item.id;
+                      const alertCount = item.alertCount;
+                      return (
+                        <button
+                          key={item.id}
+                          id={`menuItem-${item.id}`}
+                          type="button"
+                          onClick={() => handleClickItem(item.id)}
+                          className={`relative w-full min-h-11 lg:min-h-9 flex items-center justify-between px-3 rounded-lg text-sm lg:text-xs font-semibold transition-colors cursor-pointer ${
+                            ativo
+                              ? 'bg-slate-100 text-slate-900 dark:bg-slate-800 dark:text-white'
+                              : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
+                          }`}
+                        >
+                          {ativo && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-amber-500" />}
+                          <div className="flex items-center gap-2.5">
+                            <Icon className={`w-4 h-4 ${ativo ? 'text-amber-500' : 'text-slate-500 dark:text-slate-400'}`} />
+                            <span>{item.rotulo}</span>
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            {alertCount && alertCount > 0 ? (
+                              <span
+                                className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-red-500 text-white flex items-center gap-0.5"
+                                title={`${alertCount} máquina(s) parada(s)`}
+                              >
+                                <AlertTriangle className="w-2.5 h-2.5" />
+                                {alertCount}
+                              </span>
+                            ) : null}
+
+                            {item.count !== null && item.count !== undefined ? (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono ${
+                                  item.badgeColor
+                                    ? item.badgeColor
+                                    : 'bg-slate-100 dark:bg-slate-950 text-slate-600 dark:text-slate-400'
+                                }`}
+                              >
+                                {item.count}
+                              </span>
+                            ) : null}
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             );
           })}

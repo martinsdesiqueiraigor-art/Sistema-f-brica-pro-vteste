@@ -93,7 +93,7 @@ export const DashboardView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🏭</span> Dashboard Integrado PCP & MES
+            Dashboard Integrado PCP & MES
             <span className="text-xs px-2.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-amber-600 text-white font-bold shadow-xs">
               Chão de Fábrica ao Vivo
             </span>
