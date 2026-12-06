@@ -137,3 +137,35 @@ Precedência estrita por posto (`CentroTrabalho`):
    - **Carga Bruta (`infinita`)**: expõe gargalos reais onde múltiplas OPs acumuladas superam 100% da capacidade diária da máquina.
    - **Nivelamento Finito (`finita`)**: empurra operações sequencialmente para dias com saldo livre na máquina, recalculando a data fim prevista e o eventual atraso contra `previsaoEntrega`.
 
+
+---
+
+## 9. Numeração de OPs e Desenhos (aprovada em 06/12/2026, implementação na Etapa 2)
+
+### 9.1 Número da OP (hierárquico)
+- A **OP pai** recebe um número sequencial de **4 dígitos**: `0001`, `0002`...
+- Cada **OP filha** usa o número da pai como prefixo, mais 3 dígitos: `0001.001`, `0001.002`...
+- Se uma filha gerar outra filha (semiacabado dentro de semiacabado), acrescenta-se mais um nível: `0001.001.001`.
+- Assim, quem lê a ficha impressa ou o QR sabe na hora a qual pedido a peça pertence, sem consultar o sistema.
+- Substitui o formato atual `OP-###` (sequência solta, ligada à pai só pelo campo interno `opPaiId`). Os dados antigos são de exemplo e podem ser apagados na migração.
+
+### 9.2 Número do desenho (por peça, não por OP)
+- Formato: **família . tipo de componente . número do desenho**, cada parte com 3 dígitos.
+  - Exemplo: `001.002.001` = família 001 (cilindro) · tipo 002 (haste) · desenho 1.
+  - Uma segunda haste, com outra medida, seria `001.002.002`.
+- O desenho pertence à **peça** e não muda de um pedido para outro. A OP aponta para o desenho da sua peça.
+  - Exemplo: o cilindro `001.000.001` produzido na OP `0007`; a haste dele, `001.002.001`, na OP filha `0007.002`.
+- **Revisão** (Rev. A, B...) fica num campo separado, para o número não mudar quando o desenho é revisado.
+- Peças **compradas** (vedações, parafusos, porcas) não têm desenho: usam o código de estoque.
+
+### 9.3 Tabela de tipos da família 001 (cilindro hidráulico)
+| Tipo | Componente |
+| :--- | :--- |
+| `000` | Conjunto montado |
+| `001` | Camisa |
+| `002` | Haste |
+| `003` | Pistão |
+| `004` | Tampa (dianteira = desenho 001, traseira = desenho 002) |
+| `005` | Olhal (da haste = desenho 001, da tampa = desenho 002) |
+
+Novas famílias (ex.: `002` eixos, `003` blocos) e novos tipos são cadastrados pela Engenharia conforme a necessidade.

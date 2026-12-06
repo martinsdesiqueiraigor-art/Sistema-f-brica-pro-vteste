@@ -2,11 +2,15 @@
 
 ## 1. Diretrizes de UI/UX (Tailwind CSS v4 + Chão de Fábrica)
 
-### 1.1 Sistema de Cores e Temas (Claro / Escuro)
-- **Superfícies neutras**:
-  - Modo claro: canvas `bg-slate-100`, cards `bg-white`, bordas `border-slate-200`, texto principal `text-slate-800`.
-  - Modo escuro: canvas `bg-slate-950`, cards `bg-slate-900`, bordas `border-slate-800`, texto principal `text-slate-100`.
-  - Acento primário da marca: `amber-600` / `amber-500`.
+### 1.1 Sistema de Cores — Identidade Casillas Fábrica (Claro / Escuro)
+- **As telas usam as classes padrão do Tailwind** (`slate`, `amber`, `blue`, `emerald`). Em `src/index.css` essas paletas são redefinidas com as cores da marca Casillas. Para trocar uma cor da marca, altere só esse arquivo.
+  - `slate` → neutros Casillas: fundo `#0d1117` (`slate-950`), cartão `#161b22` (`slate-900`), borda `#30363d` (`slate-700`).
+  - `amber` → laranja Casillas `#f0883e` (`amber-500`), acento primário.
+  - `blue` → azul Casillas `#2f81f7` / `#58a6ff`.
+  - `emerald` → verde Casillas `#3fb950`.
+- **Tema escuro é o padrão.** O modo claro continua disponível.
+- **Logo**: `src/components/brand/CasillasLogo.tsx`. Não usar emoji como ícone: usar `lucide-react`.
+- **Navegação**: menu com busca, atalhos fixados e grupos por setor que expandem. Dentro das telas, preferir **abas segmentadas** para evitar rolagem (ex.: Dashboard: Visão geral / Máquinas / Ordens; Terminal: Produção / Desenho / Fila).
 - **Cores semânticas sempre pareadas com ícone + texto**:
   - **Produzindo / Sucesso / Liberado**: `emerald-600` (`CheckCircle2`, `"PRODUZINDO"`, `"100% Reservado"`).
   - **Manutenção / Atenção / Pendente**: `amber-600` (`Wrench`, `AlertTriangle`, `"MANUTENÇÃO"`).

@@ -1,6 +1,6 @@
 # 04. Modelo de Dados — Estado Atual (`SQLite` + `src/types.ts`) & Evoluções
 
-Este documento consolida o schema relacional já implementado em `backend/schema.sql`, `server/sqliteDb.ts` e `src/types.ts` (Fases 1–6) e mapeia as extensões previstas para as **Fases 7 e 8**.
+Este documento consolida o schema relacional já implementado em `backend/schema.sql`, `server/sqliteDb.ts` e `src/types.ts` (Fases 1–6) e mapeia as extensões previstas (Etapa 2 de numeração e Fase 8, adiada).
 
 ---
 
@@ -103,7 +103,13 @@ backups_historico (registro de snapshots .db automáticos e manuais)
   - `id`, `arquivo_nome`, `tamanho_bytes`, `tipo` (`'automatico' | 'manual'`), `criado_por`, `criado_em`.
 
 ### 3.4 Fases 7 & 8 — APS & Custos Reais
-- **Custos (Fase 8)**:
+- **Custos (Fase 8, adiada)**:
   - `materiais_estoque.custo_unitario REAL NOT NULL DEFAULT 0`;
   - `centros_trabalho.custo_hora_maquina REAL NOT NULL DEFAULT 0`;
   - `operadores_mes.custo_hora_operador REAL NOT NULL DEFAULT 0`.
+
+### 3.5 Etapa 2 — Numeração Hierárquica de OPs e Desenhos (planejada)
+- **`ordens_producao.id`**: passa do formato `OP-###` para `0001` (pai) e `0001.001` (filha), conforme [`03_regras_negocio.md` §9](03_regras_negocio.md). `op_pai_id` continua existindo para consultas.
+- **`produtos.numero_desenho`**: passa para `FFF.TTT.NNN` (família . tipo . desenho). Campo novo `revisao_desenho TEXT` (ex.: `A`).
+- **Cadastro de famílias e tipos de componente**: tabela simples (código + descrição) para validar o número do desenho.
+- **Seed**: os dados inventados atuais (`seedInitialData` em `server/sqliteDb.ts`) são substituídos pelo exemplo do [`07_dados_exemplo.md`](07_dados_exemplo.md).

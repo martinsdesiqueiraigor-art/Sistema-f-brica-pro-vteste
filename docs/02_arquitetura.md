@@ -1,5 +1,7 @@
 # 02. Arquitetura do Sistema — Implementação Atual & Evoluções Planejadas
 
+> Revisado em 06/12/2026: o servidor usado é o Node/Express. Versões anteriores deste documento descreviam um proxy para o Flask, o que não é mais verdade.
+
 ## 1. Arquitetura Atual (Fases 1 a 7 Implementadas)
 
 ```text
@@ -13,25 +15,24 @@
                                     | HTTP REST (JSON + Bearer JWT)
                                     | SSE (/api/v1/stream/andon)
 +-----------------------------------v-----------------------------------+
-|  Gateway Dev/Prod (`server.ts` - Node/Express porta 3000)             |
-|  Proxy `/api/*` -> Backend Flask + serve Vite (dev) / `dist/` (prod)  |
+|  Servidor On-Premise (`server.ts` - Node 22.13+ / Express porta 3000) |
+|  `/api/v1/*` -> `server/routes.ts` (REST, regras MES/BoM, SSE)        |
+|  `server/auth.ts` (JWT + scrypt + RBAC) · `server/sqliteDb.ts` (seed) |
+|  Dev: Vite middleware · Prod (`--producao`): serve a pasta `dist/`    |
 +-----------------------------------+-----------------------------------+
                                     |
 +-----------------------------------v-----------------------------------+
-|  Servidor On-Premise (`backend/` - Python 3.11+ / Flask)              |
-|  Blueprints REST · `auth.py` (JWT/RBAC) · `domain_rules.py` (MES/BoM) |
-|  Waitress (Windows) / Gunicorn gthread (Linux)                        |
-+-----------------------------------v-----------------------------------+
-|  Banco SQLite (`data/fabrica_pro.db`)                                 |
-|  PRAGMA journal_mode = WAL · PRAGMA foreign_keys = ON · BEGIN IMMED.  |
+|  Banco SQLite nativo do Node (`node:sqlite`, `data/fabrica_pro.db`)   |
+|  PRAGMA journal_mode = WAL · PRAGMA foreign_keys = ON · transações    |
 +-----------------------------------------------------------------------+
 ```
 
-### Stack em Uso (`package.json` & `backend/requirements.txt`)
+### Stack em Uso (`package.json`)
 - **Frontend**: React `^19.0.1`, TypeScript `~5.8.2`, Vite `^6.2.3`, Tailwind CSS v4 (`@tailwindcss/vite`), `motion` (`^12.23.24`), `lucide-react`.
 - **QR Code & Impressão**: `html5-qrcode` (leitura por câmera), `qrcode` (geração SVG/Canvas), leitura global USB HID via `useBarcodeHidScanner.ts`, e `jspdf` / `jspdf-autotable` para exportação PDF.
-- **Gateway / Build**: `server.ts` (Express na porta `3000`) + `vite build && node scripts/build-single-html.cjs`.
-- **Backend On-Premise**: Python / Flask (`backend/app.py`), SQLite 3 em modo **WAL** (`backend/db.py`), autenticação JWT + PBKDF2/scrypt (`backend/auth.py`) e regras transacionais MES (`backend/domain_rules.py`).
+- **Servidor e API**: `server.ts` (Express na porta `3000`) + `server/` (rotas, autenticação e banco `node:sqlite`). Rodado com `tsx` (`npm run dev` / `npm run start`).
+- **Build**: `vite build && node scripts/build-single-html.cjs`. O segundo passo regrava `public/sistema_fabrica_pro.html` (versão offline que abre sem servidor, com dados de exemplo no navegador).
+- **Backend antigo (`backend/`, Python/Flask)**: versão alternativa das mesmas rotas, mantida só como referência. Não é usada pelos comandos do projeto e pode ficar desatualizada.
 
 ---
 
@@ -67,7 +68,9 @@
 | **Qualidade, Saúde & Sistema** | `CRUD /inspecoes`, `GET /auditoria`, `PUT /sistema/parametros`, `GET /sistema/saude`, `POST /sistema/backup-automatico`, `GET /sistema/backups/:id/download`, `POST /sistema/restore`, `GET /stream/andon` | Auditoria *append-only*, parâmetros (`fimTurno`, `comentarioParadaMin`, `oeeMetaPadrao`, `retencaoBackupDias`), backups físicos `.db` via WAL checkpoint com política de retenção e SSE. |
 | **Google Drive Cloud Storage** | Client-Side (`GoogleDriveModal`, `googleDriveService`) | Autenticação via Google Workspace OAuth / Firebase Auth, upload/download de backups físicos `.db` e desenhos técnicos diretamente para pasta dedicada `Sistema Fabrica PRO` no Google Drive. |
 
-### Extensões de Arquitetura Planejadas (Fase 8)
-- **Fase 8 (Apuração de Custo Real da OP)**:
+### Extensões de Arquitetura Planejadas
+- **Testes e CI (próximas etapas)**: testes de domínio e de API rodando no GitHub Actions a cada PR.
+- **Docker (depois)**: imagem única com Node 22 e volume para `data/` (banco, backups e desenhos).
+- **Fase 8 (Apuração de Custo Real da OP, adiada)**:
   - `GET /api/v1/custos/op/:id` (com *roll-up* das OPs filhas para a OP pai).
 
