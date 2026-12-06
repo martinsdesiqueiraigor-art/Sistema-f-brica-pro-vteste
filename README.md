@@ -9,13 +9,16 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 | Marco | Status | Escopo Entregue |
 | :--- | :--- | :--- |
 | **Fase 1** | ✅ Concluída | Desacoplamento do domínio (`src/domain/`), serviços assíncronos (`src/services/`) e hooks (`src/hooks/`). |
-| **Fase 2** | ✅ Concluída | Backend On-Premise **Python / Flask + SQLite (WAL + FK ON)**, autenticação **JWT + RBAC** e tempo real via **SSE**. |
+| **Fase 2** | ✅ Concluída | Backend On-Premise **SQLite (WAL + FK ON)** (hoje servido por Node/Express em `server/`), autenticação **JWT + RBAC** e tempo real via **SSE**. |
 | **Fase 3** | ✅ Concluída | **Leitor de Código de Barras / QR Code** (câmera + USB HID), etiquetas/crachás QR, Ficha de OP com QR por etapa e **Modo Kiosk**. |
 | **Fase 4** | ✅ Concluída | **BOM Multinível + OPs Dependentes (OP Pai/Filhas)**, classificação de itens, capacidade em **horas/dia**, Kanban com contagem por operação, **Central de QR** no Admin e Ficha de OP responsiva. |
 | **Fase 5** | ✅ Concluída | **Desenhos Técnicos (PDF/PNG/JPEG)** por Produto/OP com visualizador em tela cheia, **Banner vermelho fixo de Andon** no topo, comentário obrigatório em paradas `>= X min`, **Fechamento automático de fim de turno + Fila de Validação**, visão em tabela nos Roteiros e **Manual interativo** por perfil. |
 | **Fase 6** | ✅ Concluída | **Relatórios Gerenciais (`RelatoriosView`)** (OEE por Máquina D×P×Q, Pareto 80/20 de Paradas, Aging de OPs, Produtividade por Operador) com exportação CSV/Excel/PDF, **Histórico Global de Apontamentos** paginado, **Saúde do Sistema & Backups físicos SQLite** com retenção e alerta > 24h, além de bloqueio/reset/troca de senhas. |
 | **Fase 7** | ✅ Concluída | **Linha do Tempo & Carga de Máquinas — APS (`CargaMaquinasView`)** com Matriz de Carga Diária, Gantt agrupado (OP Pai/Filhas), detecção de gargalos (`>100%`), nivelamento em capacidade finita, reagendamento inline e exportação CSV/Excel/PDF. |
-| **Fase 8** | 🗓️ Próxima | Apuração de Custo Real da OP com *roll-up* das OPs filhas — ver [`docs/01_plano_mestre.md`](docs/01_plano_mestre.md). |
+| **Visual Casillas** | ✅ Concluída | Identidade Casillas Fábrica (tema escuro, logo, menu com busca e abas), HTML offline corrigido e correções de OEE, `npm run start` e `JWT_SECRET` (PRs #2 e #3). |
+| **Fase 8** | ⏸️ Adiada | Apuração de Custo Real da OP. Só começa quando houver decisão. |
+
+**Próximas etapas:** dados de exemplo do cilindro com numeração hierárquica de OPs e desenhos, testes automáticos, CI e Docker. Detalhes em [`docs/01_plano_mestre.md`](docs/01_plano_mestre.md#5-próximas-etapas-ordem-combinada-em-06122026).
 
 ---
 
@@ -64,7 +67,7 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 ## 📁 Estrutura do Projeto
 
 ```text
-├── backend/
+├── backend/                     # Versão antiga em Python/Flask (não usada pelos comandos npm)
 │   ├── app.py                   # API REST Flask, rotas SSE (/api/v1/stream/andon) e auth
 │   ├── auth.py                  # JWT + PBKDF2/scrypt + RBAC + login rápido por crachá
 │   ├── db.py                    # Conexão SQLite WAL, seed inicial e transações BEGIN IMMEDIATE
@@ -73,12 +76,15 @@ Sistema web completo de **Planejamento e Controle da Produção (PCP)** integrad
 │   ├── requirements.txt
 │   └── README_ON_PREMISE.md
 ├── docs/
-│   ├── 01_plano_mestre.md       # Plano Mestre atualizado (Fases 1–8)
+│   ├── 01_plano_mestre.md       # Plano Mestre: fases, estado e próximas etapas
 │   ├── 02_arquitetura.md        # Arquitetura atual e evoluções planejadas
-│   ├── 03_regras_negocio.md     # Especificação de regras PCP, Estoque e MES
+│   ├── 03_regras_negocio.md     # Regras PCP, Estoque, MES e numeração de OP/desenho
 │   ├── 04_modelo_dados.md       # Entidades TypeScript e schema SQLite
-│   └── 05_guia_estilo.md        # Padrões UI/UX industrial e código
+│   ├── 05_guia_estilo.md        # Identidade Casillas, UI/UX industrial e código
+│   ├── 06_como_testar.md        # Como testar: celular, testes automáticos, PC
+│   └── 07_dados_exemplo.md      # Dados de exemplo: Cilindro CH-100x60
 ├── server.ts                    # Servidor Express + Vite dev middleware (porta 3000)
+├── server/                      # API: routes.ts, auth.ts (JWT/RBAC), sqliteDb.ts (banco e seed)
 ├── package.json
 └── src/
     ├── App.tsx                  # Orquestração de views, modais e sessão
@@ -116,7 +122,7 @@ npm run start
 
 Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administrador. Outros computadores e tablets da rede acessam por `http://IP-do-servidor:3000`.
 
-**Sem instalar nada:** `public/sistema_fabrica_pro.html` abre direto no navegador (inclusive no celular) em modo offline, com dados de exemplo salvos no próprio navegador.
+**Sem instalar nada:** `public/sistema_fabrica_pro.html` abre direto no navegador (inclusive no celular) em modo offline, com dados de exemplo salvos no próprio navegador. Endereço e outros jeitos de testar em [`docs/06_como_testar.md`](docs/06_como_testar.md).
 
 ### 3. Scripts Disponíveis (`package.json`)
 
@@ -128,4 +134,6 @@ Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administr
 | `npm run build` | Gera o build de produção (`vite build && node scripts/build-single-html.cjs`) |
 | `npm run preview` | Visualiza o build localmente |
 
-Para instruções dedicadas de implantação em rede local fabril (Waitress/Gunicorn), consulte [`backend/README_ON_PREMISE.md`](backend/README_ON_PREMISE.md).
+Testes automáticos ainda não existem (previstos na Etapa 3). Por enquanto, antes de cada PR rode `npm run lint` e `npm run build`.
+
+> `backend/README_ON_PREMISE.md` descreve a implantação do backend antigo em Python (Waitress/Gunicorn). Para o sistema atual, use `npm run build` + `npm run start` no servidor da fábrica.
