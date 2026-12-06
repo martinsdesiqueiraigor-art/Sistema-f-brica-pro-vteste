@@ -67,8 +67,8 @@ Durante a validação operacional do baseline atual (Fases 1–3) e análise com
 | :--- | :--- | :--- | :--- |
 | 1 | **Documentação atualizada** | ✅ Concluída (PR #4) | Plano, arquitetura e regras alinhados ao código; guia de teste; regras de numeração. |
 | 2 | **Dados de exemplo do cilindro + nova numeração** | ✅ Concluída | Apagar os dados inventados atuais e criar o exemplo *Cilindro CH-100x60* ([`07_dados_exemplo.md`](07_dados_exemplo.md)). OP e desenho no formato hierárquico ([`03_regras_negocio.md` §9](03_regras_negocio.md)). |
-| 3 | **Testes automáticos** | 🗓️ Próxima | Testes das regras de domínio (`src/domain/`) e da API (login, permissões, OP pai/filhas, estoque, apontamento). |
-| 4 | **CI no GitHub** | 🗓️ | Workflow que roda `npm run lint`, os testes e o build a cada PR. Substitui o workflow Jekyll atual, que não testa o sistema. |
+| 3 | **Testes automáticos** | ✅ Concluída | Testes das regras de domínio (`src/domain/`) e da API (login, permissões, OP pai/filhas, estoque, apontamento). |
+| 4 | **CI no GitHub** | 🗓️ Próxima | Workflow que roda `npm run lint`, os testes e o build a cada PR. Substitui o workflow Jekyll atual, que não testa o sistema. |
 | 5 | **Docker** | 🗓️ Depois | Imagem para instalar no servidor da fábrica com um comando. |
 | — | **Fase 8 (custo real)** | ⏸️ Adiada | Só começa quando o Igor decidir. Tamanho estimado: médio para grande. |
 
