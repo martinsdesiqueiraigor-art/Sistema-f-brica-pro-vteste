@@ -66,7 +66,6 @@
 | **MES, Andon & Turno** | `POST /apontamentos/iniciar`, `POST /apontamentos/:id/fechar`, `POST /apontamentos/fechamento-turno`, `POST /validacao/:id/aprovar\|rejeitar`, `POST /paradas`, `POST /paradas/:id/retomar` | Valida parada/ocupação/fluxo contínuo/teto produtivo, comentário obrigatório em paradas `>= X min`, fechamento automático de turno, fila de validação, backflush e acabados. |
 | **Relatórios & Histórico (Fase 6)** | `GET /apontamentos/historico`, `GET /relatorios/{oee-maquinas,pareto-paradas,aging-ops,produtividade}` | Histórico global paginado/filtrável e indicadores D×P×Q, Pareto 80/20, Aging de OPs e produtividade por operador. |
 | **Qualidade, Saúde & Sistema** | `CRUD /inspecoes`, `GET /auditoria`, `PUT /sistema/parametros`, `GET /sistema/saude`, `POST /sistema/backup-automatico`, `GET /sistema/backups/:id/download`, `POST /sistema/restore`, `GET /stream/andon` | Auditoria *append-only*, parâmetros (`fimTurno`, `comentarioParadaMin`, `oeeMetaPadrao`, `retencaoBackupDias`), backups físicos `.db` via WAL checkpoint com política de retenção e SSE. |
-| **Google Drive Cloud Storage** | Client-Side (`GoogleDriveModal`, `googleDriveService`) | Autenticação via Google Workspace OAuth / Firebase Auth, upload/download de backups físicos `.db` e desenhos técnicos diretamente para pasta dedicada `Sistema Fabrica PRO` no Google Drive. |
 
 ### Extensões de Arquitetura Planejadas
 - **Testes e CI (próximas etapas)**: testes de domínio e de API rodando no GitHub Actions a cada PR.

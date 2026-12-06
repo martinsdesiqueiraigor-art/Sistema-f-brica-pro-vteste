@@ -1,5 +1,5 @@
 import React from 'react';
-import { Menu, Search, Sun, Moon, Bell, HelpCircle, ShieldCheck, AlertTriangle, Play, HardDrive } from 'lucide-react';
+import { Menu, Search, Sun, Moon, Bell, HelpCircle, ShieldCheck, AlertTriangle, Play } from 'lucide-react';
 import { UsuarioApp } from '../types';
 import { CasillasMarca } from './brand/CasillasLogo';
 
@@ -13,7 +13,6 @@ interface Props {
   totalNotificacoes: number;
   onAbrirNotificacoes: () => void;
   onAbrirAjuda: () => void;
-  onAbrirGoogleDrive?: () => void;
   onNavegar: (pagina: string) => void;
   paradasAtivasCount?: number;
   paginaAtiva?: string;
@@ -49,7 +48,6 @@ export const Topbar: React.FC<Props> = ({
   totalNotificacoes,
   onAbrirNotificacoes,
   onAbrirAjuda,
-  onAbrirGoogleDrive,
   onNavegar,
   paradasAtivasCount = 0,
   paginaAtiva = 'dashboard',
@@ -144,18 +142,6 @@ export const Topbar: React.FC<Props> = ({
           {temaEscuro ? <Sun className="w-4 h-4 text-amber-400" /> : <Moon className="w-4 h-4" />}
         </button>
 
-        {/* Google Drive Workspace Cloud */}
-        {onAbrirGoogleDrive && (
-          <button
-            id="btnGoogleDrive"
-            type="button"
-            onClick={onAbrirGoogleDrive}
-            title="Google Drive Cloud (Backups & Arquivos)"
-            className="p-2 rounded-lg text-slate-300 hover:text-blue-400 hover:bg-slate-800 transition-colors cursor-pointer"
-          >
-            <HardDrive className="w-4 h-4" />
-          </button>
-        )}
 
         {/* Notificações */}
         <button

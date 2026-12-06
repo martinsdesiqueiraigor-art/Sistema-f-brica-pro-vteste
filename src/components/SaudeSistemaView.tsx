@@ -25,7 +25,6 @@ interface Props {
   onNotify: (msg: string, tipo?: 'success' | 'warning' | 'error') => void;
   onNavegar: (pagina: string) => void;
   onExportarJsonOffline: () => void;
-  onAbrirGoogleDrive?: () => void;
 }
 
 const formatBytes = (bytes: number): string => {
@@ -54,7 +53,6 @@ export const SaudeSistemaView: React.FC<Props> = ({
   onNotify,
   onNavegar,
   onExportarJsonOffline,
-  onAbrirGoogleDrive,
 }) => {
   const [saude, setSaude] = useState<SaudeSistemaInfo | null>(null);
   const [carregando, setCarregando] = useState(false);
@@ -143,16 +141,6 @@ export const SaudeSistemaView: React.FC<Props> = ({
             >
               <Database className="w-3.5 h-3.5" />
               <span>{gerandoBackup ? 'Gerando .db...' : 'Executar Backup Físico Agora'}</span>
-            </button>
-          )}
-          {onAbrirGoogleDrive && (
-            <button
-              type="button"
-              onClick={onAbrirGoogleDrive}
-              className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-            >
-              <HardDrive className="w-3.5 h-3.5" />
-              <span>Google Drive Cloud</span>
             </button>
           )}
           {!online && (
