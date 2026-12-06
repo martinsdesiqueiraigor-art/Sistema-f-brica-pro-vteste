@@ -70,6 +70,7 @@ export const DashboardView: React.FC<Props> = ({
     taxaDisponibilidade,
     taxaPerformance,
     oeeGeral,
+    temProducao,
   } = calcularOeeGlobal({ centros, paradas, apontamentos });
 
   const materiaisBaixos = materiais.filter((m) => m.quantidade <= m.minimo);
@@ -259,28 +260,42 @@ export const DashboardView: React.FC<Props> = ({
             <span className="text-xs font-semibold">OEE Global (MES)</span>
             <Flame className="w-4 h-4 text-amber-500" />
           </div>
-          <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5 flex items-baseline gap-2">
-            <span>{oeeGeral}%</span>
-            <span
-              className={`text-[11px] font-semibold ${
-                oeeGeral >= metaOeePadrao ? 'text-emerald-600' : 'text-amber-600'
-              }`}
-            >
-              Meta: {metaOeePadrao}%
-            </span>
-          </div>
-          <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between gap-1">
-            <span>
-              D: {taxaDisponibilidade}% • P: {taxaPerformance}% • Q: {taxaQualidade}%
-            </span>
-            <button
-              type="button"
-              onClick={() => onNavegar('relatorios')}
-              className="text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer shrink-0"
-            >
-              Relatórios →
-            </button>
-          </div>
+          {temProducao ? (
+            <>
+              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white mt-1.5 flex items-baseline gap-2">
+                <span>{oeeGeral}%</span>
+                <span
+                  className={`text-[11px] font-semibold ${
+                    oeeGeral >= metaOeePadrao ? 'text-emerald-600' : 'text-amber-600'
+                  }`}
+                >
+                  Meta: {metaOeePadrao}%
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between gap-1">
+                <span>
+                  D: {taxaDisponibilidade}% • P: {taxaPerformance}% • Q: {taxaQualidade}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavegar('relatorios')}
+                  className="text-amber-600 dark:text-amber-400 font-semibold hover:underline cursor-pointer shrink-0"
+                >
+                  Relatórios →
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="text-2xl font-extrabold font-mono tabular-nums text-slate-400 dark:text-slate-500 mt-1.5 flex items-baseline gap-2">
+                <span>—</span>
+                <span className="text-[11px] font-semibold text-slate-500">Meta: {metaOeePadrao}%</span>
+              </div>
+              <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
+                Sem produção apontada ainda. O OEE aparece após o primeiro apontamento concluído.
+              </div>
+            </>
+          )}
         </div>
 
         {/* Card 2: Em Andamento */}

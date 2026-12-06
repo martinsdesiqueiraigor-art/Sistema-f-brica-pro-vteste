@@ -82,7 +82,13 @@ export const calcularOeeGlobal = ({
     (taxaDisponibilidade * taxaPerformance * taxaQualidade) / 10000
   );
 
+  // Sem nenhum apontamento concluído, qualidade e performance acima são só valores
+  // de referência (98% e eficiência cadastrada), não medição. A tela deve mostrar
+  // "sem produção" em vez de um OEE inventado.
+  const temProducao = apontamentosConcluidos.length > 0;
+
   return {
+    temProducao,
     paradasAtivas,
     centrosParados,
     centrosAtivos,
