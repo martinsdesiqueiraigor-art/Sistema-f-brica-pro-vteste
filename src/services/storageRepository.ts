@@ -136,7 +136,8 @@ export const storageRepository = {
   },
 
   getTheme(): 'dark' | 'light' {
-    return safeStorage.getItem(TEMA_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    // Padrão Casillas: tema escuro, a não ser que o usuário tenha escolhido o claro.
+    return safeStorage.getItem(TEMA_STORAGE_KEY) === 'light' ? 'light' : 'dark';
   },
 
   setTheme(dark: boolean): void {

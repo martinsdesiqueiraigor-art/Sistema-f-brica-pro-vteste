@@ -494,7 +494,7 @@ export const ConsultaOPView: React.FC<Props> = ({
           <div className="w-full max-w-4xl max-h-[92vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-4 sm:p-8 text-black font-mono">
             {/* Cabeçalho da Ordem */}
             <div className="border-b-2 border-black pb-4 text-center">
-              <h1 className="text-lg sm:text-2xl font-black uppercase tracking-wider">🏭 SISTEMA FÁBRICA PRO - MES / PCP</h1>
+              <h1 className="text-lg sm:text-2xl font-black uppercase tracking-wider">CASILLAS FÁBRICA - MES / PCP</h1>
               <h2 className="text-sm sm:text-base font-bold mt-1 text-slate-800">ORDEM DE PRODUÇÃO & FICHA DE CHÃO DE FÁBRICA</h2>
               <p className="text-[11px] sm:text-xs text-slate-600 mt-1">
                 Documento de rastreabilidade de processo para fabricação mecânica e hidráulica

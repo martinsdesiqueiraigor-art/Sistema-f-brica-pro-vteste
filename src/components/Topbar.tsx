@@ -1,6 +1,7 @@
 import React from 'react';
 import { Menu, Search, Sun, Moon, Bell, HelpCircle, ShieldCheck, AlertTriangle, Play, HardDrive } from 'lucide-react';
 import { UsuarioApp } from '../types';
+import { CasillasMarca } from './brand/CasillasLogo';
 
 interface Props {
   usuario: UsuarioApp;
@@ -77,13 +78,7 @@ export const Topbar: React.FC<Props> = ({
           onClick={() => onNavegar('dashboard')}
           className="flex items-center gap-2 cursor-pointer select-none group"
         >
-          <span className="text-xl">🏭</span>
-          <div className="flex items-baseline gap-1.5">
-            <span className="font-bold text-base tracking-tight text-white">Sistema Fábrica</span>
-            <span className="bg-amber-600 text-white text-[10px] font-extrabold px-1.5 py-0.5 rounded-sm tracking-wider uppercase shadow-xs">
-              PRO
-            </span>
-          </div>
+          <CasillasMarca tamanho="sm" claro />
         </div>
 
         {/* Breadcrumb Contextual */}

@@ -70,7 +70,7 @@ export const ProducaoView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🏭</span> Gestão de Ordens de Produção (OP)
+            Gestão de Ordens de Produção (OP)
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Acompanhe o apontamento de chão de fábrica, lotes, OPs filhas e etapas de fabricação

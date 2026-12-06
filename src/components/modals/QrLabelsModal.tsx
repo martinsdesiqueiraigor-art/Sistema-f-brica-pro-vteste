@@ -86,7 +86,7 @@ export const QrLabelsModal: React.FC<Props> = ({
                 >
                   <div className="min-w-0 space-y-1">
                     <div className="text-[10px] font-bold uppercase tracking-wider text-amber-700">
-                      Fábrica PRO · Crachá MES
+                      Casillas Fábrica · Crachá MES
                     </div>
                     <div className="text-sm font-black text-slate-900 truncate">{op.nome}</div>
                     <div className="text-xs font-mono font-bold text-slate-700">
