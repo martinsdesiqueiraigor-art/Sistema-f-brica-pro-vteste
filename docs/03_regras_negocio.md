@@ -155,7 +155,8 @@ Precedência estrita por posto (`CentroTrabalho`):
   - Uma segunda haste, com outra medida, seria `001.002.002`.
 - O desenho pertence à **peça** e não muda de um pedido para outro. A OP aponta para o desenho da sua peça.
   - Exemplo: o cilindro `001.000.001` produzido na OP `0007`; a haste dele, `001.002.001`, na OP filha `0007.002`.
-- **Revisão** (Rev. A, B...) fica num campo separado, para o número não mudar quando o desenho é revisado.
+- **Revisão** (Rev. A, B... até duas letras) fica num campo separado, para o número não mudar quando o desenho é revisado. Produto novo começa na Rev. A.
+- A OP guarda a revisão com que foi liberada. Se o produto passar para uma revisão nova, as OPs já abertas continuam na revisão antiga e o **Terminal do Operador mostra um aviso** ("Revisão antiga do desenho... confirme com o PCP"). OPs criadas depois já saem na revisão nova.
 - Peças **compradas** (vedações, parafusos, porcas) não têm desenho: usam o código de estoque.
 
 ### 9.3 Tabela de tipos da família 001 (cilindro hidráulico)

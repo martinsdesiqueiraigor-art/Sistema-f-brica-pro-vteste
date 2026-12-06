@@ -1,4 +1,4 @@
-import { fmtNum, round3, validarMovimentacaoEstoque } from '../domain';
+import { REVISAO_INICIAL, fmtNum, normalizarRevisao, round3, validarMovimentacaoEstoque } from '../domain';
 import {
   BoM,
   CentroTrabalho,
@@ -35,7 +35,12 @@ export const engenhariaEstoqueService = {
 
     if (dados.id) {
       const nextProdutos = state.produtos.map((p) =>
-        p.id === dados.id ? { ...p, ...dados, numeroDesenho: dados.numeroDesenho?.trim() || undefined } : p
+        p.id === dados.id ? {
+              ...p,
+              ...dados,
+              numeroDesenho: dados.numeroDesenho?.trim() || undefined,
+              revisaoDesenho: normalizarRevisao(dados.revisaoDesenho) || REVISAO_INICIAL,
+            } : p
       );
       const nextAudit = appendAuditEntry(
         state.auditLog,
@@ -63,6 +68,7 @@ export const engenhariaEstoqueService = {
       nome: dados.nome,
       codigo: dados.codigo,
       numeroDesenho: dados.numeroDesenho?.trim() || undefined,
+      revisaoDesenho: normalizarRevisao(dados.revisaoDesenho) || REVISAO_INICIAL,
       categoria: dados.categoria,
       tipoItem: dados.tipoItem || 'acabado',
       spec: dados.spec,

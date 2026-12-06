@@ -13,7 +13,7 @@ import {
   FileText,
 } from 'lucide-react';
 import { OrdemProducao, ApontamentoMES, DesenhoAnexo } from '../types';
-import { buildQrEtapa, buildQrOp, parseScanCode } from '../domain';
+import { buildQrEtapa, buildQrOp, formatarDesenho, parseScanCode } from '../domain';
 import { QrCodeImg } from './QrCodeImg';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
 import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
@@ -202,7 +202,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
-                  Desenho Técnico: <strong className="text-slate-700 dark:text-slate-300">{opAtual.numeroDesenho || '—'}</strong> · Série: {opAtual.serie} · Início: {opAtual.dataInicio}
+                  Desenho Técnico: <strong className="text-slate-700 dark:text-slate-300">{formatarDesenho(opAtual.numeroDesenho, opAtual.revisaoDesenho)}</strong> · Série: {opAtual.serie} · Início: {opAtual.dataInicio}
                 </p>
 
                 {(opPai || opsFilhas.length > 0) && (
@@ -507,7 +507,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                 <div>
                   <p><strong>Nº DA ORDEM (OP):</strong> {opAtual.id}</p>
                   <p className="mt-1"><strong>PRODUTO:</strong> {opAtual.produto}</p>
-                  <p className="mt-1"><strong>DESENHO Nº:</strong> {opAtual.numeroDesenho || '—'}</p>
+                  <p className="mt-1"><strong>DESENHO Nº:</strong> {formatarDesenho(opAtual.numeroDesenho, opAtual.revisaoDesenho)}</p>
                   <p className="mt-1"><strong>SÉRIE TÉCNICA:</strong> {opAtual.serie}</p>
                   {opPai && (
                     <p className="mt-1"><strong>OP PAI (MONTAGEM):</strong> {opPai.id} - {opPai.produto}</p>

@@ -9,6 +9,8 @@ export interface Produto {
   nome: string;
   codigo: string;
   numeroDesenho?: string;
+  /** Revisão atual do desenho: A, B, ... */
+  revisaoDesenho?: string;
   categoria?: string;
   tipoItem?: TipoItemProduto;
   spec?: string;
@@ -135,6 +137,8 @@ export interface OrdemProducao {
   produto: string;
   produtoId?: number;
   numeroDesenho?: string;
+  /** Revisão do desenho com que a OP foi liberada */
+  revisaoDesenho?: string;
   serie: string;
   quantidade: number;
   dataInicio: string;

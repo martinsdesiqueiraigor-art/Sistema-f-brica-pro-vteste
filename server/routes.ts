@@ -11,7 +11,14 @@ import {
   calcularProdutividadeOperadores,
 } from '../src/domain/indicadores.ts';
 import { calcularCargaMaquinasAPS } from '../src/domain/aps.ts';
-import { ehNumeroDesenhoValido, idOpFilha, proximoIdOpPai } from '../src/domain/numeracao.ts';
+import {
+  REVISAO_INICIAL,
+  ehNumeroDesenhoValido,
+  ehRevisaoValida,
+  idOpFilha,
+  normalizarRevisao,
+  proximoIdOpPai,
+} from '../src/domain/numeracao.ts';
 import type { AuthenticatedRequest, UserRole } from './auth.ts';
 import {
   constantTimeMatch,
@@ -2109,8 +2116,10 @@ export const createApiRouter = (): Router => {
 
         const prodRow = produtoId
           ? (db
-              .prepare('SELECT id, numero_desenho FROM produtos WHERE id = ?')
-              .get(produtoId) as { id: number; numero_desenho: string | null } | undefined)
+              .prepare('SELECT id, numero_desenho, revisao_desenho FROM produtos WHERE id = ?')
+              .get(produtoId) as
+              | { id: number; numero_desenho: string | null; revisao_desenho: string | null }
+              | undefined)
           : undefined;
 
         const {
@@ -2128,13 +2137,14 @@ export const createApiRouter = (): Router => {
 
         db.prepare(
           `INSERT INTO ordens_producao
-           (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
+           (id, produto, produto_id, numero_desenho, revisao_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?)`
         ).run(
           novoId,
           produto,
           produtoId,
           prodRow?.numero_desenho || paiIdent.des,
+          prodRow?.numero_desenho ? prodRow.revisao_desenho || REVISAO_INICIAL : null,
           serie,
           quantidade,
           dataInicio,
@@ -2186,9 +2196,9 @@ export const createApiRouter = (): Router => {
 
         for (const sub of subItens) {
           const compProd = db
-            .prepare('SELECT id, nome, codigo, numero_desenho FROM produtos WHERE id = ?')
+            .prepare('SELECT id, nome, codigo, numero_desenho, revisao_desenho FROM produtos WHERE id = ?')
             .get(sub.componente_produto_id) as
-            | { id: number; nome: string; codigo: string; numero_desenho: string | null }
+            | { id: number; nome: string; codigo: string; numero_desenho: string | null; revisao_desenho: string | null }
             | undefined;
           const compNome = compProd?.nome || sub.componente_produto_nome || sub.material_nome;
           const fator = Math.max(0.001, Number(sub.qtd_pecas_por_produto || sub.quantidade_por_unidade || 1));
@@ -2203,13 +2213,14 @@ export const createApiRouter = (): Router => {
 
           db.prepare(
             `INSERT INTO ordens_producao
-             (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'filha_componente', ?)`
+             (id, produto, produto_id, numero_desenho, revisao_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, 'filha_componente', ?)`
           ).run(
             filhaIdent.id,
             compNome,
             sub.componente_produto_id,
             compProd?.numero_desenho || filhaIdent.des,
+            compProd?.numero_desenho ? compProd.revisao_desenho || REVISAO_INICIAL : null,
             compProd?.codigo || serie,
             qtdFilha,
             dataInicio,
@@ -2565,6 +2576,7 @@ export const createApiRouter = (): Router => {
         : 'acabado';
       const spec = String(body.spec || '').trim();
       const numeroDesenho = String(body.numeroDesenho || '').trim() || null;
+      const revisaoDesenho = normalizarRevisao(body.revisaoDesenho) || REVISAO_INICIAL;
 
       if (!nome || !codigo) {
         return sendApiError(res, 400, 'PRODUTO_INVALIDO', 'Nome e código são obrigatórios.');
@@ -2577,14 +2589,22 @@ export const createApiRouter = (): Router => {
           'Nº do desenho deve seguir o formato família.tipo.desenho, ex.: 001.002.001.'
         );
       }
+      if (!ehRevisaoValida(revisaoDesenho)) {
+        return sendApiError(res, 400, 'REVISAO_INVALIDA', 'Revisão do desenho deve ser uma ou duas letras, ex.: A, B, AA.');
+      }
 
       const db = getDb();
       if (id) {
         const snapshot = withTransactionSync(db, () => {
           db.prepare(
-            'UPDATE produtos SET nome = ?, codigo = ?, numero_desenho = ?, categoria = ?, tipo_item = ?, spec = ? WHERE id = ?'
-          ).run(nome, codigo, numeroDesenho, categoria, tipoItem, spec, id);
-          appendAudit(db, req.user!.name, 'Produto Atualizado', `${nome} (${codigo}) [${tipoItem}]`);
+            'UPDATE produtos SET nome = ?, codigo = ?, numero_desenho = ?, revisao_desenho = ?, categoria = ?, tipo_item = ?, spec = ? WHERE id = ?'
+          ).run(nome, codigo, numeroDesenho, revisaoDesenho, categoria, tipoItem, spec, id);
+          appendAudit(
+            db,
+            req.user!.name,
+            'Produto Atualizado',
+            `${nome} (${codigo}) [${tipoItem}]${numeroDesenho ? ` · Desenho ${numeroDesenho} Rev. ${revisaoDesenho}` : ''}`
+          );
           return buildFullSnapshot(db);
         });
         return res.json({
@@ -2598,8 +2618,8 @@ export const createApiRouter = (): Router => {
 
       const snapshot = withTransactionSync(db, () => {
         db.prepare(
-          'INSERT INTO produtos (nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, 1)'
-        ).run(nome, codigo, numeroDesenho, categoria, tipoItem, spec);
+          'INSERT INTO produtos (nome, codigo, numero_desenho, revisao_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
+        ).run(nome, codigo, numeroDesenho, revisaoDesenho, categoria, tipoItem, spec);
         appendAudit(db, req.user!.name, 'Novo Produto Cadastrado', `${nome} (${codigo}) [${tipoItem}]`);
         return buildFullSnapshot(db);
       });

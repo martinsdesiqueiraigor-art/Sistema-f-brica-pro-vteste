@@ -7,6 +7,7 @@ import {
   buildQrOp,
   buildQrOperador,
   buildQrParadaMaquina,
+  formatarDesenho,
 } from '../../domain';
 import { QrCodeImg } from '../QrCodeImg';
 
@@ -181,7 +182,7 @@ export const QrLabelsModal: React.FC<Props> = ({
                             {op.produto}
                           </h4>
                           <p className="text-[11px] font-mono text-slate-600 tabular-nums">
-                            Meta: {op.quantidade} pç · Desenho: {op.numeroDesenho || '—'}
+                            Meta: {op.quantidade} pç · Desenho: {formatarDesenho(op.numeroDesenho, op.revisaoDesenho)}
                           </p>
                         </div>
                         <div className="shrink-0">

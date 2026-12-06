@@ -1,6 +1,7 @@
 import React, { useRef, useState } from 'react';
 import { Plus, Edit3, Trash2, ArrowRight, FileText, Upload, Eye, AlertCircle } from 'lucide-react';
 import { DesenhoAnexo, Produto, UsuarioApp } from '../types';
+import { formatarDesenho } from '../domain';
 import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
 
 interface Props {
@@ -191,7 +192,7 @@ export const ProdutosView: React.FC<Props> = ({
                         </h3>
                         <span className="text-[10px] font-mono text-slate-400">
                           Cód: <strong className="text-slate-600 dark:text-slate-300">{p.codigo || 'N/A'}</strong>
-                          {p.numeroDesenho ? ` · ${p.numeroDesenho}` : ''}
+                          {p.numeroDesenho ? ` · ${formatarDesenho(p.numeroDesenho, p.revisaoDesenho)}` : ''}
                           {' · '}
                           <span className={p.tipoItem === 'semiacabado' ? 'text-amber-600 dark:text-amber-400 font-semibold' : ''}>
                             {p.tipoItem === 'semiacabado'

@@ -47,7 +47,7 @@ const semi = (
   codigo: string,
   numeroDesenho: string,
   spec: string
-): Produto => ({ id, nome, codigo, numeroDesenho, categoria: 'Cilindros · Componentes', tipoItem: 'semiacabado', spec, ativo: true });
+): Produto => ({ id, nome, codigo, numeroDesenho, revisaoDesenho: 'A', categoria: 'Componentes', tipoItem: 'semiacabado', spec, ativo: true });
 
 export const PRODUTOS_INICIAIS: Produto[] = [
   {
@@ -55,6 +55,7 @@ export const PRODUTOS_INICIAIS: Produto[] = [
     nome: NOME_CILINDRO,
     codigo: 'CH-100x60',
     numeroDesenho: '001.000.001',
+    revisaoDesenho: 'A',
     categoria: 'Cilindros Hidráulicos',
     tipoItem: 'acabado',
     spec: 'Dados de exemplo · Camisa Ø100 · Haste Ø60 · Curso aprox. 500 mm · Teste a 1,5x a pressão nominal',
@@ -307,6 +308,7 @@ const montarOpsExemplo = (): OrdemProducao[] => {
       produto: produto.nome,
       produtoId: produto.id,
       numeroDesenho: produto.numeroDesenho,
+      revisaoDesenho: produto.revisaoDesenho,
       serie: produto.codigo,
       quantidade,
       dataInicio: hoje,
