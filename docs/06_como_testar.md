@@ -25,7 +25,7 @@ npm test
 - Ficam em `tests/` e usam o executor de testes do próprio Node (`node:test`), sem dependência nova.
 - **Regras** (`numeracao`, `scanner`, `regras`, `dadosExemplo`): numeração de OP e desenho, leitura de QR, explosão da BOM e reserva de estoque, etapas do roteiro, OEE, Pareto e consistência dos dados de exemplo.
 - **API** (`api.test.ts`): sobe o servidor com um banco novo numa pasta temporária (`FABRICA_DATA_DIR`) e testa login e bloqueio após 5 tentativas, permissões por perfil, criação de OP pai e filhas com reserva de estoque, validação do desenho e o apontamento (fluxo de etapas, montagem bloqueada, máquina ocupada, refugo com motivo e trava de teto).
-- Na Etapa 4 (CI) eles passam a rodar sozinhos na nuvem a cada PR.
+- Rodam sozinhos no GitHub a cada PR e a cada push na `main` (`.github/workflows/ci.yml`): checagem de tipos, testes e build. O resultado aparece no PR como um check verde ou vermelho.
 
 ## 3. Sistema completo num computador (Windows ou Linux)
 

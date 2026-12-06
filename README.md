@@ -135,6 +135,6 @@ Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administr
 | `npm run build` | Gera o build de produção (`vite build && node scripts/build-single-html.cjs`) |
 | `npm run preview` | Visualiza o build localmente |
 
-Antes de cada PR rode `npm run lint`, `npm test` e `npm run build`.
+Antes de cada PR rode `npm run lint`, `npm test` e `npm run build`. O GitHub roda os mesmos três a cada PR (`.github/workflows/ci.yml`).
 
 > `backend/README_ON_PREMISE.md` descreve a implantação do backend antigo em Python (Waitress/Gunicorn). Para o sistema atual, use `npm run build` + `npm run start` no servidor da fábrica.
