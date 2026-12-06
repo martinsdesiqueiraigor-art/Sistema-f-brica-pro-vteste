@@ -253,7 +253,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
       if (etapaObj) {
         const statusBloqueio = getEtapaBloqueioStatus(ordemAtual, etapaObj);
         if (statusBloqueio.bloqueada) {
-          setErroInicio(`⛔ Etapa Bloqueada: ${statusBloqueio.motivo}.`);
+          setErroInicio(`Etapa Bloqueada: ${statusBloqueio.motivo}.`);
           return;
         }
       }
@@ -311,14 +311,14 @@ export const TerminalOperadorView: React.FC<Props> = ({
     if (excedeuLimite) {
       setErroFechamento(
         idxEtapa <= 0
-          ? `⛔ Regra MES Violada: Peças boas informadas (${qtdBoasInput}) excedem o saldo restante da OP (${maxBoasPermitidas} peças).`
-          : `⛔ Regra MES Violada: Quantidade informada (${qtdBoasInput + refugoInput}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}.`
+          ? `Regra MES Violada: Peças boas informadas (${qtdBoasInput}) excedem o saldo restante da OP (${maxBoasPermitidas} peças).`
+          : `Regra MES Violada: Quantidade informada (${qtdBoasInput + refugoInput}) excede o saldo liberado (${limite.maximo} peças) pela ${limite.origem}.`
       );
       return;
     }
 
     if (refugoInput > 0 && !motivoRefugoInput.trim()) {
-      setErroFechamento('⚠️ O motivo do refugo é obrigatório quando há peças refugadas.');
+      setErroFechamento('O motivo do refugo é obrigatório quando há peças refugadas.');
       return;
     }
 
@@ -594,7 +594,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
       <div className="bg-slate-900 text-white rounded-2xl p-5 shadow-xl border border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div className="flex items-center gap-3.5">
           <div className="w-12 h-12 rounded-xl bg-gradient-to-tr from-amber-500 to-amber-600 flex items-center justify-center text-xl font-bold shadow-md shadow-amber-500/20">
-            🧑‍🔧
+            {operadorAtivo.nome.charAt(0)}
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -1006,10 +1006,10 @@ export const TerminalOperadorView: React.FC<Props> = ({
                               disabled={statusBloqueio.bloqueada}
                             >
                               {statusBloqueio.bloqueada
-                                ? '🔒 [BLOQUEADA - AGUARDA INÍCIO] '
+                                ? '[BLOQUEADA - AGUARDA INÍCIO] '
                                 : statusBloqueio.etapaAnteriorStatus === 'Em Execução'
-                                ? '🔄 [FLUXO CONTÍNUO] '
-                                : '✅ '}
+                                ? '[FLUXO CONTÍNUO] '
+                                : ''}
                               Etapa {et.numeroEtapa}: {et.descricaoEtapa}
                               {statusBloqueio.bloqueada
                                 ? ` (${statusBloqueio.motivo})`
@@ -1032,7 +1032,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                             <div className="mt-2.5 p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-xs text-red-800 dark:text-red-300 flex items-start gap-2">
                               <Lock className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
                               <div>
-                                <span className="font-bold">⛔ Etapa Bloqueada (Fluxo Contínuo):</span>
+                                <span className="font-bold">Etapa Bloqueada (Fluxo Contínuo):</span>
                                 <p className="text-[11px] mt-0.5 text-red-700 dark:text-red-400">
                                   {statusBloqueio.motivo}. A etapa anterior da mesma OP precisa ter sido iniciada para liberar o processamento desta etapa.
                                 </p>
@@ -1074,7 +1074,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                     </>
                   ) : (
                     <div className="p-3 bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/50 rounded-lg text-xs text-amber-700 dark:text-amber-300">
-                      ⚠️ Todas as etapas cadastradas desta OP já foram concluídas ou ela não possui etapas residuais.
+                      Todas as etapas cadastradas desta OP já foram concluídas ou ela não possui etapas residuais.
                     </div>
                   )}
                 </div>
@@ -1103,10 +1103,10 @@ export const TerminalOperadorView: React.FC<Props> = ({
                         <option key={c.id} value={c.codigo} disabled={isParada || isOcupada}>
                           {c.codigo} - {c.nome}{' '}
                           {isParada
-                            ? '⛔ (PARADA ATIVA)'
+                            ? '(PARADA ATIVA)'
                             : isOcupada
-                            ? `🟡 (EM USO: OP ${ocupacao.numOp} - ${ocupacao.operadorNome})`
-                            : '✅ (DISPONÍVEL)'}
+                            ? `(EM USO: OP ${ocupacao.numOp} - ${ocupacao.operadorNome})`
+                            : '(DISPONÍVEL)'}
                         </option>
                       );
                     })}
@@ -1420,7 +1420,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                               animate={{ scale: 1, opacity: 1 }}
                               className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white"
                             >
-                              ✅ OP 100% Concluída
+                              OP 100% Concluída
                             </motion.span>
                           )}
                         </div>
@@ -1568,7 +1568,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
           <div>
             <h3 className="text-base font-bold text-red-700 dark:text-red-400 flex items-center gap-2">
               <AlertTriangle className="w-4 h-4 text-red-500" />
-              <span>🚨 Gestão de Paradas de Máquina (Andon)</span>
+              <span>Gestão de Paradas de Máquina (Andon)</span>
             </h3>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Acione paradas para alertar manutenção, logística ou liderança e pausar o OEE da máquina.
@@ -1900,7 +1900,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                 <div className="p-3 mb-4 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-900 text-xs text-red-800 dark:text-red-300 flex items-start gap-2.5">
                   <ShieldAlert className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
                   <div>
-                    <span className="font-bold">⛔ Regra de Apontamento Violada:</span>
+                    <span className="font-bold">Regra de Apontamento Violada:</span>
                     <p className="mt-0.5 text-[11px] text-red-700 dark:text-red-400">
                       A soma apontada ({totalApontando} un) excede o saldo liberado pela etapa anterior ({limite.maximo} un).
                       O chão de fábrica não pode processar quantidade superior à liberada pela etapa precedente!
@@ -1946,7 +1946,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-emerald-700 dark:text-emerald-400 mb-1">
-                      ✅ Peças Boas Aprovadas *
+                      Peças Boas Aprovadas *
                     </label>
                     <input
                       type="number"
@@ -1977,7 +1977,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
                   <div>
                     <label className="block text-xs font-semibold text-red-700 dark:text-red-400 mb-1">
-                      ❌ Peças Refugadas
+                      Peças Refugadas
                     </label>
                     <input
                       type="number"

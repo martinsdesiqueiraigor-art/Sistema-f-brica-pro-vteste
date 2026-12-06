@@ -52,13 +52,13 @@ export const ProducaoView: React.FC<Props> = ({
   const getStatusBadge = (status: StatusOrdem) => {
     switch (status) {
       case 'producao':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">🔄 Em Produção</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">Em Produção</span>;
       case 'teste':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">🔬 Teste Hidráulico</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300">Teste Hidráulico</span>;
       case 'concluido':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">✅ Concluído</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">Concluído</span>;
       case 'planejado':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">📅 Planejado</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">Planejado</span>;
       case 'pendente':
         return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">⏳ Pendente</span>;
     }
@@ -307,7 +307,7 @@ export const ProducaoView: React.FC<Props> = ({
                               <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">{res.materialNome}</div>
                               {res.detalheCalculo && (
                                 <div className="text-[10px] text-amber-700 dark:text-amber-400 font-mono">
-                                  📐 {res.detalheCalculo}
+                                  {res.detalheCalculo}
                                 </div>
                               )}
                               <div className="text-[10px] text-slate-400 font-mono">

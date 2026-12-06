@@ -121,7 +121,7 @@ export const ProdutosView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🔩</span> Catálogo de Produtos & Desenhos Técnicos
+            Catálogo de Produtos & Desenhos Técnicos
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Cadastro de itens, matérias-primas, semiacabados e anexos de engenharia (PDF / PNG / JPEG)
@@ -185,8 +185,7 @@ export const ProdutosView: React.FC<Props> = ({
                   {/* Topo do Card */}
                   <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-lg">🔩</span>
-                      <div className="min-w-0">
+                                            <div className="min-w-0">
                         <h3 className="font-bold text-sm text-slate-900 dark:text-slate-100 leading-snug truncate">
                           {p.nome}
                         </h3>

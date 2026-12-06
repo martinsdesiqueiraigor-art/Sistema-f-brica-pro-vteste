@@ -46,7 +46,7 @@ export const EstoqueView: React.FC<Props> = ({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>📦</span> Estoque & Almoxarifado
+            Estoque & Almoxarifado
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
             Gestão com verificação de disponibilidade, reserva em OPs e baixa automática (Backflush)
@@ -61,7 +61,7 @@ export const EstoqueView: React.FC<Props> = ({
             className="px-3 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-md transition-colors flex items-center gap-1.5 cursor-pointer"
           >
             <ArrowDownUp className="w-4 h-4" />
-            <span>📊 Movimentar (+/-)</span>
+            <span>Movimentar (+/-)</span>
           </button>
           <button
             id="btnNovoMaterialHeader"

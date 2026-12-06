@@ -99,8 +99,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h2 id="modalTitleProduto" className="text-xl font-bold flex items-center gap-2">
-              <span className="text-amber-600 dark:text-amber-500">🔩</span>
-              {produtoParaEditar ? `Editar Produto: ${produtoParaEditar.nome}` : 'Cadastrar Novo Produto no Catálogo'}
+                            {produtoParaEditar ? `Editar Produto: ${produtoParaEditar.nome}` : 'Cadastrar Novo Produto no Catálogo'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Fica imediatamente disponível para criação de Ordens de Produção (OP), Roteiro e BoM

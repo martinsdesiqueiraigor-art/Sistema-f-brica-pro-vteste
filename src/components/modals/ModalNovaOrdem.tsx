@@ -194,8 +194,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h2 id="modalTitleOrdem" className="text-xl font-bold flex items-center gap-2">
-              <span className="text-amber-600 dark:text-amber-500">📋</span>
-              {ordemParaEditar ? `Editar Ordem de Produção ${ordemParaEditar.id}` : 'Nova Ordem de Produção (OP)'}
+                            {ordemParaEditar ? `Editar Ordem de Produção ${ordemParaEditar.id}` : 'Nova Ordem de Produção (OP)'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Defina o produto do catálogo, quantidade e prazos de fabricação
@@ -299,7 +298,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
               />
               {ordemParaEditar && ordemParaEditar.status === 'concluido' && quantidade > ordemParaEditar.quantidade && (
                 <p className="mt-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
-                  <span>⚠️ Lote aumentado em +{quantidade - ordemParaEditar.quantidade} un. A OP será reaberta para produção e o progresso recalculado.</span>
+                  <span>Lote aumentado em +{quantidade - ordemParaEditar.quantidade} un. A OP será reaberta para produção e o progresso recalculado.</span>
                 </p>
               )}
             </div>
@@ -327,8 +326,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
           <div className="p-3.5 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700/80 space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-200 dark:border-slate-700">
               <div className="flex items-center gap-2">
-                <span className="text-lg">📦</span>
-                <div>
+                                <div>
                   <h3 className="text-xs font-bold text-slate-800 dark:text-slate-100 uppercase tracking-wider">
                     {explosao.ehMultinivel
                       ? 'Explosão BOM Multinível & OPs Filhas Automáticas'
@@ -467,7 +465,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                             {res.materialNome}
                             {res.detalheCalculo && (
                               <span className="text-[10px] text-amber-700 dark:text-amber-400 block font-mono">
-                                📐 {res.detalheCalculo}
+                                {res.detalheCalculo}
                               </span>
                             )}
                             <span className="text-[10px] text-slate-400 block font-normal font-mono tabular-nums">
@@ -556,11 +554,11 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 onChange={(e) => setStatus(e.target.value as StatusOrdem)}
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
               >
-                <option value="planejado">📅 Planejado (Aguardando)</option>
-                <option value="producao">🔄 Em Produção (Chão de Fábrica)</option>
-                <option value="teste">🔬 Teste Hidráulico / Controle</option>
+                <option value="planejado">Planejado (Aguardando)</option>
+                <option value="producao">Em Produção (Chão de Fábrica)</option>
+                <option value="teste">Teste Hidráulico / Controle</option>
                 <option value="pendente">⏳ Pendente / Parado</option>
-                <option value="concluido">✅ Concluído (100%)</option>
+                <option value="concluido">Concluído (100%)</option>
               </select>
             </div>
 
@@ -574,10 +572,10 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 onChange={(e) => setPrioridade(e.target.value as PrioridadeOrdem)}
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
               >
-                <option value="baixa">🟢 Baixa</option>
-                <option value="media">🟡 Média</option>
-                <option value="alta">🟠 Alta</option>
-                <option value="urgente">🔴 Urgente (Prioridade PCP)</option>
+                <option value="baixa">Baixa</option>
+                <option value="media">Média</option>
+                <option value="alta">Alta</option>
+                <option value="urgente">Urgente (Prioridade PCP)</option>
               </select>
             </div>
           </div>

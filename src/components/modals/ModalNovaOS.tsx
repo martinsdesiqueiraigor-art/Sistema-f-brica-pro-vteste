@@ -102,8 +102,7 @@ export const ModalNovaOS: React.FC<Props> = ({
         <div className="flex items-center justify-between pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <h2 id="modalTitleOS" className="text-xl font-bold flex items-center gap-2">
-              <span className="text-amber-600 dark:text-amber-500">📝</span>
-              {osParaEditar ? `Editar Ordem de Serviço ${osParaEditar.id}` : 'Nova Ordem de Serviço (OS)'}
+                            {osParaEditar ? `Editar Ordem de Serviço ${osParaEditar.id}` : 'Nova Ordem de Serviço (OS)'}
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
               Registro comercial e ordens de clientes
@@ -215,11 +214,11 @@ export const ModalNovaOS: React.FC<Props> = ({
               onChange={(e) => setStatus(e.target.value as StatusOrdem)}
               className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
             >
-              <option value="planejado">📅 Planejado</option>
-              <option value="producao">🔄 Em Produção</option>
-              <option value="teste">🔬 Teste e Inspeção</option>
+              <option value="planejado">Planejado</option>
+              <option value="producao">Em Produção</option>
+              <option value="teste">Teste e Inspeção</option>
               <option value="pendente">⏳ Pendente</option>
-              <option value="concluido">✅ Concluído / Faturado</option>
+              <option value="concluido">Concluído / Faturado</option>
             </select>
           </div>
 

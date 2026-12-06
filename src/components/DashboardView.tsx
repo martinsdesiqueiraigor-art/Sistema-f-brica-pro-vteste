@@ -325,9 +325,9 @@ export const DashboardView: React.FC<Props> = ({
           </div>
           <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center justify-between gap-1">
             {centrosParados > 0 ? (
-              <span className="text-red-500 font-bold">⚠️ {centrosParados} posto(s) parado(s)</span>
+              <span className="text-red-500 font-bold">{centrosParados} posto(s) parado(s)</span>
             ) : (
-              <span className="text-emerald-500">✅ Todos postos disponíveis</span>
+              <span className="text-emerald-500">Todos postos disponíveis</span>
             )}
             <button
               type="button"
@@ -360,7 +360,7 @@ export const DashboardView: React.FC<Props> = ({
         <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              📊 Distribuição de Ordens por Status
+              Distribuição de Ordens por Status
             </h3>
             <span className="text-xs text-slate-400 font-mono">Total: {total} OPs</span>
           </div>
@@ -393,7 +393,7 @@ export const DashboardView: React.FC<Props> = ({
           <div>
             <div className="flex items-center justify-between mb-2">
               <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                📈 Ritmo de Produção Diária (7 dias)
+                Ritmo de Produção Diária (7 dias)
               </h3>
               <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums flex items-center gap-0.5">
                 <ArrowUpRight className="w-3.5 h-3.5" /> {totalPecasSemana} pçs boas

@@ -101,7 +101,7 @@ export const ConsultaOPView: React.FC<Props> = ({
       <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-            <span>🔍</span> Consulta & Rastreabilidade de OP
+            Consulta & Rastreabilidade de OP
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
             Histórico completo de apontamentos, saldo de etapas e folha de processo do chão de fábrica
@@ -308,7 +308,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                           <div>{res.materialNome}</div>
                           {res.detalheCalculo && (
                             <div className="text-[10px] font-normal text-amber-700 dark:text-amber-400 font-mono mt-0.5">
-                              📐 {res.detalheCalculo}
+                              {res.detalheCalculo}
                             </div>
                           )}
                         </td>
@@ -541,7 +541,7 @@ export const ConsultaOPView: React.FC<Props> = ({
             {opAtual.reservasMaterial && opAtual.reservasMaterial.length > 0 && (
               <div className="py-4 border-b border-black">
                 <h3 className="text-xs font-bold uppercase mb-2 text-slate-900">
-                  📦 Relação de Matérias-Primas & Insumos Alocados (BoM)
+                  Relação de Matérias-Primas & Insumos Alocados (BoM)
                 </h3>
                 <div className="overflow-x-auto print:overflow-visible">
                   <table className="w-full min-w-[540px] border-collapse border border-black text-[10px] sm:text-[11px]">
@@ -582,7 +582,7 @@ export const ConsultaOPView: React.FC<Props> = ({
             {/* Roteiro e Etapas */}
             <div className="py-4 sm:py-5">
               <h3 className="text-xs sm:text-sm font-bold uppercase mb-3 text-slate-900">
-                📋 Roteiro de Operações & Rastreabilidade Chão de Fábrica
+                Roteiro de Operações & Rastreabilidade Chão de Fábrica
               </h3>
               <div className="overflow-x-auto print:overflow-visible">
                 <table className="w-full min-w-[640px] border-collapse border border-black text-[10px] sm:text-xs">
@@ -612,7 +612,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                         <td className="border border-black p-1 sm:p-1.5 whitespace-nowrap">{et.codigoMaquinaPadrao}</td>
                         <td className="border border-black p-1 sm:p-1.5 text-right whitespace-nowrap">{et.tempoCicloMinutos} min</td>
                         <td className="border border-black p-1 sm:p-1.5 text-center text-slate-400 whitespace-nowrap">
-                          {et.statusExecucao === 'Concluída' ? '✅ OK' : '___________'}
+                          {et.statusExecucao === 'Concluída' ? 'OK' : '___________'}
                         </td>
                         <td className="border border-black p-1 sm:p-1.5 text-center text-slate-400 whitespace-nowrap">
                           {et.statusExecucao === 'Concluída' ? 'Concluído' : '__/__ __:__'}

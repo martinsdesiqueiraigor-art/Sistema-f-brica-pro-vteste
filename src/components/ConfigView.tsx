@@ -154,7 +154,7 @@ export const ConfigView: React.FC<Props> = ({
         matricula: novaMatricula.trim() || undefined,
         turno: novoTurno,
       });
-      onNotify(`✅ Usuário "${novoLogin.trim()}" criado no SQLite!`, 'success');
+      onNotify(`Usuário "${novoLogin.trim()}" criado no SQLite!`, 'success');
       setNovoLogin('');
       setNovoNome('');
       setNovaMatricula('');
@@ -183,7 +183,7 @@ export const ConfigView: React.FC<Props> = ({
   const handleDesbloquearUsuario = async (u: UsuarioSistemaDTO) => {
     try {
       await apiClient.desbloquearUsuario(u.username);
-      onNotify(`🔓 Conta "${u.username}" desbloqueada com sucesso.`, 'success');
+      onNotify(`Conta "${u.username}" desbloqueada com sucesso.`, 'success');
       await carregarUsuarios();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Erro ao desbloquear usuário.', 'error');
@@ -204,7 +204,7 @@ export const ConfigView: React.FC<Props> = ({
         trocarNoProximoAcesso: resetExigirTroca,
       });
       onNotify(
-        `🔑 Senha de "${resetAlvoUsername}" redefinida.${resetExigirTroca ? ' Troca exigida no próximo acesso.' : ''}`,
+        `Senha de "${resetAlvoUsername}" redefinida.${resetExigirTroca ? ' Troca exigida no próximo acesso.' : ''}`,
         'success'
       );
       setResetAlvoUsername(null);
@@ -258,7 +258,7 @@ export const ConfigView: React.FC<Props> = ({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-          <span>⚙️</span> Configurações do Sistema & Acessos
+          Configurações do Sistema & Acessos
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
           Parâmetros operacionais, controle de usuários (RBAC), backup JSON e base On-Premise
@@ -631,7 +631,7 @@ export const ConfigView: React.FC<Props> = ({
       ) : (
         <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-3">
           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-            👤 Alternar Perfil de Acesso (Modo Offline Local)
+            Alternar Perfil de Acesso (Modo Offline Local)
           </h3>
           <p className="text-xs text-slate-500">
             Permite alternar as visões locais no modo autônomo (Admin, Engenharia ou Operador de Produção).
@@ -668,7 +668,7 @@ export const ConfigView: React.FC<Props> = ({
         <div className="flex items-center gap-2">
           <FileCode className="w-5 h-5 text-amber-600 dark:text-amber-400" />
           <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-            📦 Exportar Sistema em Arquivo Único (.HTML)
+            Exportar Sistema em Arquivo Único (.HTML)
           </h3>
         </div>
         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
@@ -849,7 +849,7 @@ export const ConfigView: React.FC<Props> = ({
       {/* Gestão de Dados e Backup */}
       <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-          💾 Gestão de Dados, Backup & Restauração
+          Gestão de Dados, Backup & Restauração
         </h3>
         <p className="text-xs text-slate-500">
           Exporte um arquivo JSON completo com todas as suas OPs, produtos cadastrados, roteiros e estoques para guardar ou transferir entre dispositivos.
