@@ -16,11 +16,16 @@ https://raw.githack.com/martinsdesiqueiraigor-art/sistema-f-brica-pro-vteste/mai
 - Quando os dados de exemplo mudam, a versão nova troca a chave de armazenamento do navegador, então os dados antigos não aparecem mais. Para recomeçar à mão, limpe os dados do site no navegador.
 - O arquivo é regravado por `npm run build`. Se uma mudança de tela não aparecer, o build não foi rodado antes do commit.
 
-## 2. Testes automáticos (a partir da Etapa 3)
+## 2. Testes automáticos
 
-- Cobrem o que o HTML offline não mostra: login e bloqueio, permissões por perfil, criação de OP pai e filhas, reserva e baixa de estoque, apontamento e trava de teto.
-- Rodam na nuvem a cada PR (Etapa 4, CI), então não precisam de computador.
-- Enquanto a Etapa 3 não existe, a verificação mínima é `npm run lint` (checagem de tipos) e `npm run build`.
+```bash
+npm test
+```
+
+- Ficam em `tests/` e usam o executor de testes do próprio Node (`node:test`), sem dependência nova.
+- **Regras** (`numeracao`, `scanner`, `regras`, `dadosExemplo`): numeração de OP e desenho, leitura de QR, explosão da BOM e reserva de estoque, etapas do roteiro, OEE, Pareto e consistência dos dados de exemplo.
+- **API** (`api.test.ts`): sobe o servidor com um banco novo numa pasta temporária (`FABRICA_DATA_DIR`) e testa login e bloqueio após 5 tentativas, permissões por perfil, criação de OP pai e filhas com reserva de estoque, validação do desenho e o apontamento (fluxo de etapas, montagem bloqueada, máquina ocupada, refugo com motivo e trava de teto).
+- Rodam sozinhos no GitHub a cada PR e a cada push na `main` (`.github/workflows/ci.yml`): checagem de tipos, testes e build. O resultado aparece no PR como um check verde ou vermelho.
 
 ## 3. Sistema completo num computador (Windows ou Linux)
 

@@ -15,7 +15,8 @@ import {
   ROTEIROS_INICIAIS,
 } from '../src/services/defaultSeed.ts';
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+// FABRICA_DATA_DIR permite apontar para outra pasta (usado pelos testes automáticos).
+const DATA_DIR = path.resolve(process.env.FABRICA_DATA_DIR || path.resolve(process.cwd(), 'data'));
 export const DB_PATH = path.resolve(DATA_DIR, 'fabrica_pro.db');
 export const BACKUPS_DIR = path.resolve(DATA_DIR, 'backups');
 export const UPLOADS_DESENHOS_ROOT = path.resolve(DATA_DIR, 'uploads', 'desenhos');

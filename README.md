@@ -131,9 +131,10 @@ Abra `http://localhost:3000`. No primeiro acesso você cria o usuário administr
 | `npm run dev` | Inicia o servidor Express + Vite (API, SSE e SQLite) na porta `3000` |
 | `npm run start` | Inicia o servidor em modo produção, servindo a pasta `dist/` (rode `npm run build` antes) |
 | `npm run lint` | Verifica tipagem TypeScript (`tsc --noEmit`) |
+| `npm test` | Roda os testes automáticos (`tests/`): regras de domínio e API com banco temporário |
 | `npm run build` | Gera o build de produção (`vite build && node scripts/build-single-html.cjs`) |
 | `npm run preview` | Visualiza o build localmente |
 
-Testes automáticos ainda não existem (previstos na Etapa 3). Por enquanto, antes de cada PR rode `npm run lint` e `npm run build`.
+Antes de cada PR rode `npm run lint`, `npm test` e `npm run build`. O GitHub roda os mesmos três a cada PR (`.github/workflows/ci.yml`).
 
 > `backend/README_ON_PREMISE.md` descreve a implantação do backend antigo em Python (Waitress/Gunicorn). Para o sistema atual, use `npm run build` + `npm run start` no servidor da fábrica.
