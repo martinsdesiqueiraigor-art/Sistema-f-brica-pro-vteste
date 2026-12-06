@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { X, Download, ZoomIn, ZoomOut, RotateCcw, FileText, AlertCircle, Loader2 } from 'lucide-react';
+import { X, Download, ZoomIn, ZoomOut, RotateCcw, FileText, AlertCircle, Loader2, ExternalLink } from 'lucide-react';
 import { DesenhoAnexo } from '../../types';
 import { apiClient, isOnlineServerSession } from '../../services';
 
@@ -10,6 +10,18 @@ interface Props {
   produtoNome?: string;
   numeroDesenho?: string;
 }
+
+/**
+ * Celulares Android (e alguns navegadores) não mostram PDF dentro da página:
+ * o iframe fica em branco. Nesses casos oferecemos "Abrir PDF" em outra aba,
+ * que entrega o arquivo ao leitor de PDF do aparelho.
+ */
+const navegadorMostraPdfNaPagina = (): boolean => {
+  if (typeof navigator === 'undefined') return true;
+  const nav = navigator as Navigator & { pdfViewerEnabled?: boolean };
+  if (typeof nav.pdfViewerEnabled === 'boolean') return nav.pdfViewerEnabled;
+  return !/Android|iPhone|iPad/i.test(nav.userAgent || '');
+};
 
 const formatarBytes = (bytes: number): string => {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
@@ -47,7 +59,15 @@ export const DesenhoViewerModal: React.FC<Props> = ({
       setZoom(100);
 
       if (desenho.dataUrlOffline) {
-        setViewerUrl(desenho.dataUrlOffline);
+        // data: não pode ser aberto em outra aba; vira blob: para o botão "Abrir PDF".
+        try {
+          const blob = await (await fetch(desenho.dataUrlOffline)).blob();
+          if (!active) return;
+          revokedUrl = URL.createObjectURL(blob);
+          setViewerUrl(revokedUrl);
+        } catch {
+          setViewerUrl(desenho.dataUrlOffline);
+        }
         return;
       }
 
@@ -180,7 +200,23 @@ export const DesenhoViewerModal: React.FC<Props> = ({
               <span>{erro}</span>
             </div>
           ) : viewerUrl ? (
-            isPdf ? (
+            isPdf && !navegadorMostraPdfNaPagina() ? (
+              <div className="max-w-sm text-center flex flex-col items-center gap-3 text-sm">
+                <FileText className="w-12 h-12 text-amber-500" />
+                <p className="text-slate-600 dark:text-slate-300">
+                  Este aparelho não mostra PDF dentro da página. Toque abaixo para abrir o desenho no leitor de PDF.
+                </p>
+                <a
+                  href={viewerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="min-h-11 px-5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold flex items-center gap-2"
+                >
+                  <ExternalLink className="w-4 h-4" />
+                  <span>Abrir PDF</span>
+                </a>
+              </div>
+            ) : isPdf ? (
               <iframe
                 src={viewerUrl}
                 title={desenho.nomeArquivo}
