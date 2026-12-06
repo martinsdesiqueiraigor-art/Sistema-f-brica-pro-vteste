@@ -295,7 +295,7 @@ export const ProdutosView: React.FC<Props> = ({
                                   setDesenhoParaVer({
                                     desenho: d,
                                     produtoNome: p.nome,
-                                    numeroDesenho: p.numeroDesenho,
+                                    numeroDesenho: formatarDesenho(p.numeroDesenho, p.revisaoDesenho),
                                   })
                                 }
                                 className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1 cursor-pointer"

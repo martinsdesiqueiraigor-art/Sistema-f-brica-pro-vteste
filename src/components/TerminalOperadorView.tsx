@@ -106,7 +106,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
   // Fase 3: Modo Kiosk & Leitor QR/Barras (Câmera + USB HID)
   const [modoKiosk, setModoKiosk] = useState(false);
-  const [abaTerminal, setAbaTerminal] = useState<'producao' | 'ordens' | 'paradas' | 'historico'>('producao');
+  const [abaTerminal, setAbaTerminal] = useState<'producao' | 'desenho' | 'ordens' | 'paradas' | 'historico'>('producao');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerInputText, setScannerInputText] = useState('');
   const scannerInputRef = React.useRef<HTMLInputElement>(null);
@@ -222,6 +222,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
   };
   const desenhoOrdemAtual = encontrarDesenhoDaOp(ordemAtual);
   const revisaoAntiga = ordemAtual ? revisaoDesatualizada(ordemAtual, produtos) : null;
+  const desenhosDaOrdemAtual = ordemAtual
+    ? desenhos.filter(
+        (d) => d.opId === ordemAtual.id || (!d.opId && ordemAtual.produtoId !== undefined && d.produtoId === ordemAtual.produtoId)
+      )
+    : [];
 
   const historicoHoje = apontamentos.filter(
     (a) =>
@@ -820,10 +825,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
       <div
         role="tablist"
         aria-label="Seções do terminal"
-        className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+        className="grid grid-cols-5 gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
       >
         {([
           { id: 'producao', rotulo: 'Produção', alerta: 0 },
+          { id: 'desenho', rotulo: 'Desenho', alerta: revisaoAntiga ? 1 : 0 },
           { id: 'ordens', rotulo: 'Ordens', alerta: 0 },
           { id: 'paradas', rotulo: 'Paradas', alerta: paradasAtivas.length },
           { id: 'historico', rotulo: 'Histórico', alerta: 0 },
@@ -834,7 +840,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             role="tab"
             aria-selected={abaTerminal === a.id}
             onClick={() => setAbaTerminal(a.id)}
-            className={`relative min-h-11 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+            className={`relative min-h-11 px-0.5 rounded-lg text-[11px] sm:text-sm font-bold transition-colors cursor-pointer ${
               abaTerminal === a.id
                 ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-[inset_0_-2px_0_var(--color-amber-500)]'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
@@ -952,7 +958,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                         setDesenhoParaVisualizar({
                           desenho: desenhoOrdemAtual,
                           produtoNome: ordemAtual.produto,
-                          numeroDesenho: ordemAtual.numeroDesenho,
+                          numeroDesenho: formatarDesenho(ordemAtual.numeroDesenho, ordemAtual.revisaoDesenho),
                         })
                       }
                       className="px-2 py-1 rounded bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold flex items-center gap-1 cursor-pointer"
@@ -1255,7 +1261,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                                   setDesenhoParaVisualizar({
                                     desenho: desAp,
                                     produtoNome: opAp.produto,
-                                    numeroDesenho: opAp.numeroDesenho,
+                                    numeroDesenho: formatarDesenho(opAp.numeroDesenho, opAp.revisaoDesenho),
                                   })
                                 }
                                 className="min-h-[40px] px-2.5 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center gap-1 cursor-pointer"
@@ -1341,6 +1347,92 @@ export const TerminalOperadorView: React.FC<Props> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      {abaTerminal === 'desenho' && (
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 sm:p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
+          <div>
+            <label htmlFor="terminalDesenhoOp" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              Ordem de Produção
+            </label>
+            <select
+              id="terminalDesenhoOp"
+              value={opSelecionada}
+              onChange={(e) => {
+                setOpSelecionada(e.target.value);
+                setEtapaSelecionada('');
+              }}
+              className="w-full min-h-11 text-sm font-medium px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 outline-none focus:border-amber-500"
+            >
+              <option value="">-- Selecione a OP para ver o desenho --</option>
+              {opsDisponiveis.map((op) => (
+                <option key={op.id} value={op.id}>
+                  {op.id} - {op.produto}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {!ordemAtual ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400">Escolha uma OP (ou bipe o QR dela) para ver o desenho da peça.</p>
+          ) : (
+            <>
+              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <p className="text-sm font-bold text-slate-800 dark:text-slate-100">{ordemAtual.produto}</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Desenho <strong className="font-mono text-slate-700 dark:text-slate-200">{formatarDesenho(ordemAtual.numeroDesenho, ordemAtual.revisaoDesenho)}</strong>
+                  {' · '}OP {ordemAtual.id}
+                </p>
+              </div>
+
+              {revisaoAntiga && (
+                <div
+                  role="alert"
+                  className="p-2.5 rounded-lg border border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 text-xs flex items-start gap-2"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>
+                    <strong>Revisão antiga do desenho.</strong> Esta OP foi liberada na Rev. {revisaoAntiga.daOp}, mas o desenho
+                    atual é a Rev. {revisaoAntiga.atual}. Confirme com o PCP antes de produzir.
+                  </span>
+                </div>
+              )}
+
+              {desenhosDaOrdemAtual.length === 0 ? (
+                <div className="p-4 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 text-center text-sm text-slate-500 dark:text-slate-400">
+                  <FileText className="w-8 h-8 mx-auto mb-2 text-slate-400" />
+                  Nenhum arquivo de desenho anexado a esta peça. A Engenharia anexa o PDF em <strong>Desenhos &amp; Produtos</strong>.
+                </div>
+              ) : (
+                <ul className="space-y-2">
+                  {desenhosDaOrdemAtual.map((d) => (
+                    <li key={d.id}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDesenhoParaVisualizar({
+                            desenho: d,
+                            produtoNome: ordemAtual.produto,
+                            numeroDesenho: formatarDesenho(ordemAtual.numeroDesenho, ordemAtual.revisaoDesenho),
+                          })
+                        }
+                        className="w-full min-h-12 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-left flex items-center gap-3 cursor-pointer"
+                      >
+                        <FileText className="w-5 h-5 shrink-0" />
+                        <span className="min-w-0">
+                          <span className="block text-sm font-bold truncate">{d.nomeArquivo}</span>
+                          <span className="block text-[11px] opacity-80">
+                            {d.opId ? `Só desta OP (${d.opId})` : 'Desenho da peça'} · toque para abrir
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {abaTerminal === 'ordens' && (
       <>
@@ -1428,7 +1520,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                                   setDesenhoParaVisualizar({
                                     desenho: desOp,
                                     produtoNome: op.produto,
-                                    numeroDesenho: op.numeroDesenho,
+                                    numeroDesenho: formatarDesenho(op.numeroDesenho, op.revisaoDesenho),
                                   })
                                 }
                                 className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-[10px] font-bold flex items-center gap-1 cursor-pointer hover:bg-blue-100"
