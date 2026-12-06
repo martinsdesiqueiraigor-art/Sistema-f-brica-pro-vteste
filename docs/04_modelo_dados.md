@@ -1,6 +1,6 @@
 # 04. Modelo de Dados — Estado Atual (`SQLite` + `src/types.ts`) & Evoluções
 
-Este documento consolida o schema relacional já implementado em `backend/schema.sql`, `server/sqliteDb.ts` e `src/types.ts` (Fases 1–6) e mapeia as extensões previstas (Etapa 2 de numeração e Fase 8, adiada).
+Este documento consolida o schema relacional já implementado em `server/schema.sql`, `server/sqliteDb.ts` e `src/types.ts` (Fases 1–6) e mapeia as extensões previstas (Etapa 2 de numeração e Fase 8, adiada).
 
 ---
 
@@ -46,7 +46,7 @@ backups_historico (registro de snapshots .db automáticos e manuais)
 
 ---
 
-## 2. Entidades Já Implementadas (`backend/schema.sql` & `src/types.ts`)
+## 2. Entidades Já Implementadas (`server/schema.sql` & `src/types.ts`)
 
 | Tabela SQLite | Interface TS | Campos Principais | Índices / Restrições |
 | :--- | :--- | :--- | :--- |

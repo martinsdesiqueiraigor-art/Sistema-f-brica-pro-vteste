@@ -32,7 +32,7 @@
 - **QR Code & Impressão**: `html5-qrcode` (leitura por câmera), `qrcode` (geração SVG/Canvas), leitura global USB HID via `useBarcodeHidScanner.ts`, e `jspdf` / `jspdf-autotable` para exportação PDF.
 - **Servidor e API**: `server.ts` (Express na porta `3000`) + `server/` (rotas, autenticação e banco `node:sqlite`). Rodado com `tsx` (`npm run dev` / `npm run start`).
 - **Build**: `vite build && node scripts/build-single-html.cjs`. O segundo passo regrava `public/sistema_fabrica_pro.html` (versão offline que abre sem servidor, com dados de exemplo no navegador).
-- **Backend antigo (`backend/`, Python/Flask)**: versão alternativa das mesmas rotas, mantida só como referência. Não é usada pelos comandos do projeto e pode ficar desatualizada.
+- **Schema do banco**: `server/schema.sql` (tabelas base) + migrações em `ensureSchemaMigrations` (`server/sqliteDb.ts`). O backend antigo em Python (`backend/`) foi removido em dezembro/2026.
 
 ---
 

@@ -1,6 +1,6 @@
 # 03. Regras de Negócio — Especificação Técnica
 
-Este documento consolida as regras implementadas hoje no sistema (`src/domain/*` e `backend/domain_rules.py`) e especifica as evoluções aprovadas para as próximas fases.
+Este documento consolida as regras implementadas hoje no sistema (`src/domain/*`) e especifica as evoluções aprovadas para as próximas fases.
 
 ---
 
@@ -9,7 +9,7 @@ Este documento consolida as regras implementadas hoje no sistema (`src/domain/*`
 ### 1.1 Precisão Numérica
 - Todos os cálculos decimais utilizam arredondamento explícito para **3 casas decimais**:
   - Frontend (`src/domain/formatters.ts`): `round3(n) = Math.round(n * 1000) / 1000`
-  - Backend (`backend/db.py`): `round3(n)` equivalente antes da persistência no SQLite.
+  - Servidor (`server/`): usa o mesmo `round3(n)` de `src/domain/formatters.ts` antes de gravar no SQLite.
 
 ### 1.2 Materiais Lineares (`barra de aço`, `tubo`, `tarugo`)
 - Um item de estoque é tratado como linear quando `unidade` for `'metros'` ou `'m'`.
@@ -22,7 +22,7 @@ Este documento consolida as regras implementadas hoje no sistema (`src/domain/*`
 
 ---
 
-## 2. Consulta de Disponibilidade e Reserva na OP (`src/domain/estoque.ts` & `backend/app.py`)
+## 2. Consulta de Disponibilidade e Reserva na OP (`src/domain/estoque.ts`)
 
 Ao criar ou editar uma OP de lote `Q`:
 1. Localiza-se a `BoM` correspondente pelo `produtoId` ou nome do produto.
@@ -54,7 +54,7 @@ Executada atomicamente dentro de `fecharApontamento` (SQLite `BEGIN IMMEDIATE`):
 
 ---
 
-## 4. Regras de Chão de Fábrica (MES — `src/domain/mes.ts` & `backend/domain_rules.py`)
+## 4. Regras de Chão de Fábrica (MES — `src/domain/mes.ts`)
 
 ### 4.1 Início de Produção
 1. **Bloqueio por Parada Ativa (Andon)**: máquina com parada `'Ativa'` não inicia produção.
