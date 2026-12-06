@@ -101,6 +101,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
 
   // Fase 3: Modo Kiosk & Leitor QR/Barras (Câmera + USB HID)
   const [modoKiosk, setModoKiosk] = useState(false);
+  const [abaTerminal, setAbaTerminal] = useState<'producao' | 'ordens' | 'paradas' | 'historico'>('producao');
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerInputText, setScannerInputText] = useState('');
   const scannerInputRef = React.useRef<HTMLInputElement>(null);
@@ -410,6 +411,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
         return;
       }
       setParadaMaquinaCodigo(maq.codigo);
+      setAbaTerminal('paradas');
       setScanFeedback({
         mensagem: `Máquina ${maq.codigo} selecionada no painel Andon de Parada.`,
         tipo: 'warning',
@@ -451,6 +453,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
       }
       const bloq = getEtapaBloqueioStatus(opObj, etObj);
       setOpSelecionada(opObj.id);
+      setAbaTerminal('producao');
       setEtapaSelecionada(etObj.numeroEtapa);
       setMaquinaSelecionada(etObj.codigoMaquinaPadrao);
       if (bloq.bloqueada) {
@@ -483,6 +486,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
         return !getEtapaBloqueioStatus(opObj, e).bloqueada;
       });
       setOpSelecionada(opObj.id);
+      setAbaTerminal('producao');
       if (proxEtapa) {
         setEtapaSelecionada(proxEtapa.numeroEtapa);
         setMaquinaSelecionada(proxEtapa.codigoMaquinaPadrao);
@@ -549,6 +553,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
           );
           if (etCand) {
             setOpSelecionada(opCand.id);
+            setAbaTerminal('producao');
             setEtapaSelecionada(etCand.numeroEtapa);
             setScanFeedback({
               mensagem: `Posto ${maq.codigo} selecionado com ${opCand.id} · Etapa ${etCand.numeroEtapa}.`,
@@ -805,6 +810,42 @@ export const TerminalOperadorView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Abas do terminal */}
+      <div
+        role="tablist"
+        aria-label="Seções do terminal"
+        className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800"
+      >
+        {([
+          { id: 'producao', rotulo: 'Produção', alerta: 0 },
+          { id: 'ordens', rotulo: 'Ordens', alerta: 0 },
+          { id: 'paradas', rotulo: 'Paradas', alerta: paradasAtivas.length },
+          { id: 'historico', rotulo: 'Histórico', alerta: 0 },
+        ] as const).map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="tab"
+            aria-selected={abaTerminal === a.id}
+            onClick={() => setAbaTerminal(a.id)}
+            className={`relative min-h-11 rounded-lg text-xs sm:text-sm font-bold transition-colors cursor-pointer ${
+              abaTerminal === a.id
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-[inset_0_-2px_0_var(--color-amber-500)]'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {a.rotulo}
+            {a.alerta > 0 && (
+              <span className="absolute top-1 right-1 min-w-4 h-4 px-1 rounded-full bg-red-500 text-white text-[10px] font-bold flex items-center justify-center">
+                {a.alerta}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+
+      {abaTerminal === 'producao' && (
+      <>
       {/* KPI Cards Rápidos do Chão de Fábrica */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs flex items-center gap-3">
@@ -1224,6 +1265,9 @@ export const TerminalOperadorView: React.FC<Props> = ({
         </div>
       </div>
 
+      </>
+      )}
+
       {/* Banner Animado de Feedback Visual de Conclusão de Etapa */}
       <AnimatePresence>
         {etapaRecemConcluida && (
@@ -1274,6 +1318,8 @@ export const TerminalOperadorView: React.FC<Props> = ({
         )}
       </AnimatePresence>
 
+      {abaTerminal === 'ordens' && (
+      <>
       {/* Lista de Ordens de Produção & Progresso das Etapas com Transição Animada */}
       <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
@@ -1420,6 +1466,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                                 if (!clicavel) return;
                                 setOpSelecionada(op.id);
                                 setEtapaSelecionada(et.numeroEtapa);
+                                setAbaTerminal('producao');
                               }}
                               initial={false}
                               animate={
@@ -1510,6 +1557,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
         })()}
       </div>
 
+      </>
+      )}
+
+      {abaTerminal === 'paradas' && (
+      <>
       {/* Painel 3: Gestão de Paradas de Máquina (Andon / Stoppage Management) */}
       <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-red-200 dark:border-red-950 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-red-100 dark:border-red-950 mb-4">
@@ -1652,6 +1704,11 @@ export const TerminalOperadorView: React.FC<Props> = ({
         </div>
       </div>
 
+      </>
+      )}
+
+      {abaTerminal === 'historico' && (
+      <>
       {/* Histórico do Dia do Operador */}
       <div className="bg-white dark:bg-slate-900 rounded-xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs">
         <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800 mb-4">
@@ -1735,6 +1792,9 @@ export const TerminalOperadorView: React.FC<Props> = ({
           </div>
         )}
       </div>
+
+      </>
+      )}
 
       {/* Modal / Dialog de Fechamento de Apontamento com Validações MES */}
       <AnimatePresence>
