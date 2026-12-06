@@ -35,7 +35,7 @@ export const engenhariaEstoqueService = {
 
     if (dados.id) {
       const nextProdutos = state.produtos.map((p) =>
-        p.id === dados.id ? { ...p, ...dados } : p
+        p.id === dados.id ? { ...p, ...dados, numeroDesenho: dados.numeroDesenho?.trim() || undefined } : p
       );
       const nextAudit = appendAuditEntry(
         state.auditLog,
@@ -62,7 +62,7 @@ export const engenhariaEstoqueService = {
       id: novoId,
       nome: dados.nome,
       codigo: dados.codigo,
-      numeroDesenho: `DES-${String(novoId).padStart(3, '0')}`,
+      numeroDesenho: dados.numeroDesenho?.trim() || undefined,
       categoria: dados.categoria,
       tipoItem: dados.tipoItem || 'acabado',
       spec: dados.spec,

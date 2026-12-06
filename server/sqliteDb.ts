@@ -2,6 +2,18 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { round3 } from '../src/domain/formatters.ts';
+import {
+  AUDIT_INICIAL,
+  BOMS_INICIAIS,
+  CENTROS_INICIAIS,
+  INSPECOES_INICIAIS,
+  MATERIAIS_INICIAIS,
+  OPERADORES_INICIAIS,
+  ORDENS_INICIAIS,
+  ORDENS_SERVICO_INICIAIS,
+  PRODUTOS_INICIAIS,
+  ROTEIROS_INICIAIS,
+} from '../src/services/defaultSeed.ts';
 
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 export const DB_PATH = path.resolve(DATA_DIR, 'fabrica_pro.db');
@@ -161,284 +173,125 @@ export const appendAudit = (
 };
 
 export const seedInitialData = (db: DatabaseSync): void => {
-  const today = todayDateStr();
-  const d5 = new Date(Date.now() + 86400000 * 5).toISOString().split('T')[0];
-  const d4 = new Date(Date.now() + 86400000 * 4).toISOString().split('T')[0];
-
+  // Dados de exemplo do Cilindro CH-100x60 (fonte única: src/services/defaultSeed.ts).
   const insOperadorMes = db.prepare(
     'INSERT OR IGNORE INTO operadores_mes (matricula, nome, turno, ativo) VALUES (?, ?, ?, 1)'
   );
-  [
-    ['1024', 'Carlos Silva', 'Turno A'],
-    ['1025', 'Maria Santos', 'Turno A'],
-    ['1026', 'João Pereira', 'Turno B'],
-    ['1027', 'Alexandre Souza', 'Turno B'],
-    ['1028', 'Mariana Costa', 'Turno C'],
-  ].forEach(([m, n, t]) => insOperadorMes.run(m, n, t));
+  for (const o of OPERADORES_INICIAIS) insOperadorMes.run(o.matricula, o.nome, o.turno);
 
   const insProd = db.prepare(
     'INSERT INTO produtos (id, nome, codigo, numero_desenho, categoria, tipo_item, spec, ativo) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'
   );
-  insProd.run(
-    1,
-    'Cilindro Hidráulico CH-100',
-    'CH-100',
-    'DES-100',
-    'Cilindros Hidráulicos',
-    'acabado',
-    'Conjunto Montado: Camisa Usinada + Haste Cromada + Êmbolo\nPressão Trabalho: 250 bar'
-  );
-  insProd.run(
-    2,
-    'Eixo Haste Especial Ø50mm',
-    'EH-050',
-    'DES-050',
-    'Componentes',
-    'acabado',
-    'Material: Barra Cromada SAE 1045 Ø50mm\nComprimento de Corte: 1200mm\nTolerância Retífica: h7 (±0,01mm)'
-  );
-  insProd.run(
-    3,
-    'Bloco Hidráulico 4 Vias',
-    'BH-400',
-    'DES-400',
-    'Hidráulica',
-    'acabado',
-    'Material: Tarugo Aço Nodular GGG40 150x150mm\nComprimento de Corte: 205mm\nPressão Máxima: 350 bar\nPórticos: 4x SAE 3/4" JIC'
-  );
-  insProd.run(
-    4,
-    'Camisa Usinada CH-100',
-    'CM-100',
-    'DES-100-CM',
-    'Semiacabados',
-    'semiacabado',
-    'Subcomponente do CH-100 · Tubo Mecânico Seamless ST52 Ø120mm · Corte 850mm (+5mm) · Mandrilamento H8'
-  );
-  insProd.run(
-    5,
-    'Haste Cromada CH-100',
-    'HC-100',
-    'DES-100-HC',
-    'Semiacabados',
-    'semiacabado',
-    'Subcomponente do CH-100 · Barra Cromada SAE 1045 Ø50mm · Corte 920mm (+5mm) · Retífica h7'
-  );
-  insProd.run(
-    6,
-    'Êmbolo / Pistão CH-100',
-    'EM-100',
-    'DES-100-EM',
-    'Semiacabados',
-    'semiacabado',
-    'Subcomponente do CH-100 · Barra Redonda SAE 1045 Ø100mm · Corte 85mm (+5mm) · Canais CNC'
-  );
+  for (const p of PRODUTOS_INICIAIS) {
+    insProd.run(p.id, p.nome, p.codigo, p.numeroDesenho ?? null, p.categoria ?? null, p.tipoItem ?? 'acabado', p.spec ?? null);
+  }
 
   const insCentro = db.prepare(
     'INSERT INTO centros_trabalho (id, codigo, nome, capacidade, capacidade_horas_dia, eficiencia, operador_padrao, status, status_operacional) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  [
-    [1, 'SR-01', 'Serra Fita (Corte)', 60, 8, 95, 'Carlos Silva', 'ativo', 'Ativa'],
-    [2, 'CNC-01', 'Centro de Usinagem / Torno CNC', 45, 8, 94, 'Alexandre Souza', 'ativo', 'Ativa'],
-    [3, 'RET-01', 'Retífica Cilíndrica', 30, 8, 92, 'João Pereira', 'ativo', 'Ativa'],
-    [4, 'SOL-01', 'Solda MIG / Robotizada', 35, 8, 96, 'Mariana Costa', 'ativo', 'Ativa'],
-    [5, 'MON-01', 'Bancada de Montagem', 25, 8, 93, 'Maria Santos', 'ativo', 'Ativa'],
-    [6, 'TST-01', 'Banco de Testes Hidráulicos', 20, 8, 98, 'Mariana Costa', 'ativo', 'Ativa'],
-  ].forEach(([id, cod, nome, cap, capH, ef, op, st, sto]) =>
-    insCentro.run(id, cod, nome, cap, capH, ef, op, st, sto)
-  );
+  for (const c of CENTROS_INICIAIS) {
+    insCentro.run(c.id, c.codigo, c.nome, c.capacidade, c.capacidadeHorasDia ?? 8, c.eficiencia, c.operador, c.status, c.statusOperacional ?? 'Ativa');
+  }
 
   const insMat = db.prepare(
     'INSERT INTO materiais_estoque (id, nome, categoria, quantidade, minimo, localizacao, unidade, reservado, comprimento_barra_padrao) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  insMat.run(1, 'Tubo Mecânico Seamless ST52 Ø120mm', 'Matéria-prima', 30, 12, 'Rua A - Rack 01', 'metros', 8.55, 6);
-  insMat.run(2, 'Barra Cromada Aço SAE 1045 Ø50mm', 'Matéria-prima', 24, 10, 'Rua A - Rack 02', 'metros', 9.25, 6);
-  insMat.run(3, 'Barra Redonda Aço SAE 1045 Ø100mm', 'Matéria-prima', 12, 4, 'Rua A - Rack 03', 'metros', 0.9, 6);
-  insMat.run(4, 'Tarugo Aço Nodular GGG40 150x150mm', 'Matéria-prima', 9, 3, 'Rua B - Pátio Pesado', 'metros', 1.05, 3);
-  insMat.run(5, 'Kit Vedação Poliuretano Ø100mm', 'Insumos', 35, 10, 'Almoxarifado B1', 'jogos', 15, null);
-  insMat.run(6, 'Óleo Hidráulico ISO VG 68', 'Insumos', 180, 60, 'Depósito Químicos', 'litros', 25, null);
-  insMat.run(7, 'Vareta / Arame Solda ER70S-6 1.2mm', 'Insumos', 40, 10, 'Almoxarifado Solda', 'kg', 3.5, null);
-  insMat.run(8, 'Olhal Forjado com Rótula Ø50mm', 'Componentes', 28, 10, 'Almoxarifado B3', 'un', 10, null);
-  insMat.run(9, 'Pórtico / Niple SAE 3/4" JIC', 'Componentes', 60, 20, 'Almoxarifado B4', 'un', 20, null);
-  insMat.run(10, 'Cilindro Hidráulico CH-100 (Acabado)', 'Produtos Acabados', 4, 2, 'Expedição Setor C', 'peças', 0, null);
+  for (const m of MATERIAIS_INICIAIS) {
+    insMat.run(m.id, m.nome, m.categoria, m.quantidade, m.minimo, m.localizacao, m.unidade ?? 'un', m.reservado ?? 0, m.comprimentoBarraPadrao ?? null);
+  }
 
-  const insBom = db.prepare(
-    'INSERT INTO boms (id, nome, produto_id, componentes_json) VALUES (?, ?, ?, ?)'
-  );
-  insBom.run(
-    1,
-    'Cilindro Hidráulico CH-100',
-    1,
-    JSON.stringify([
-      '[Semiacabado -> OP Filha] Camisa Usinada CH-100 (1 un/un)',
-      '[Semiacabado -> OP Filha] Haste Cromada CH-100 (1 un/un)',
-      '[Semiacabado -> OP Filha] Êmbolo / Pistão CH-100 (1 un/un)',
-      'Kit Vedação Poliuretano Ø100mm',
-      'Óleo Hidráulico ISO VG 68',
-      'Vareta / Arame Solda ER70S-6 1.2mm',
-      'Olhal Forjado com Rótula Ø50mm',
-    ])
-  );
-  insBom.run(
-    2,
-    'Eixo Haste Especial Ø50mm',
-    2,
-    JSON.stringify([
-      'Haste Especial (Barra Cromada Aço SAE 1045 Ø50mm - 1200mm)',
-      'Vareta / Arame Solda ER70S-6 1.2mm',
-    ])
-  );
-  insBom.run(
-    3,
-    'Bloco Hidráulico 4 Vias',
-    3,
-    JSON.stringify([
-      'Corpo do Bloco (Tarugo Aço Nodular GGG40 150x150mm - 205mm)',
-      'Kit Vedação Poliuretano Ø100mm',
-      'Pórtico / Niple SAE 3/4" JIC',
-    ])
-  );
-  insBom.run(
-    4,
-    'Camisa Usinada CH-100',
-    4,
-    JSON.stringify(['Camisa (Tubo Mecânico Seamless ST52 Ø120mm - 850mm)'])
-  );
-  insBom.run(
-    5,
-    'Haste Cromada CH-100',
-    5,
-    JSON.stringify(['Haste (Barra Cromada Aço SAE 1045 Ø50mm - 920mm)'])
-  );
-  insBom.run(
-    6,
-    'Êmbolo / Pistão CH-100',
-    6,
-    JSON.stringify(['Êmbolo (Barra Redonda Aço SAE 1045 Ø100mm - 85mm)'])
-  );
-
+  const insBom = db.prepare('INSERT INTO boms (id, nome, produto_id, componentes_json) VALUES (?, ?, ?, ?)');
   const insBomItem = db.prepare(
     'INSERT INTO bom_itens (bom_id, material_id, material_nome, componente_produto_id, componente_produto_nome, tipo_consumo, nome_peca, medida_mm, perda_corte_mm, qtd_pecas_por_produto, quantidade_por_unidade, unidade) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  // BoM 1 (CH-100 Multinível)
-  insBomItem.run(1, null, 'Camisa Usinada CH-100', 4, 'Camisa Usinada CH-100', 'unitario', 'Camisa (Subconjunto Fabricado)', null, 0, 1, 1, 'un');
-  insBomItem.run(1, null, 'Haste Cromada CH-100', 5, 'Haste Cromada CH-100', 'unitario', 'Haste (Subconjunto Fabricado)', null, 0, 1, 1, 'un');
-  insBomItem.run(1, null, 'Êmbolo / Pistão CH-100', 6, 'Êmbolo / Pistão CH-100', 'unitario', 'Êmbolo (Subconjunto Fabricado)', null, 0, 1, 1, 'un');
-  insBomItem.run(1, 5, 'Kit Vedação Poliuretano Ø100mm', null, null, 'unitario', null, null, 0, 1, 1, 'jogos');
-  insBomItem.run(1, 6, 'Óleo Hidráulico ISO VG 68', null, null, 'unitario', null, null, 0, 1, 2.5, 'litros');
-  insBomItem.run(1, 7, 'Vareta / Arame Solda ER70S-6 1.2mm', null, null, 'unitario', null, null, 0, 1, 0.35, 'kg');
-  insBomItem.run(1, 8, 'Olhal Forjado com Rótula Ø50mm', null, null, 'unitario', null, null, 0, 1, 1, 'un');
-  // BoM 2 & 3
-  insBomItem.run(2, 2, 'Barra Cromada Aço SAE 1045 Ø50mm', null, null, 'linear_metros', 'Haste Especial', 1200, 5, 1, 1.205, 'metros');
-  insBomItem.run(2, 7, 'Vareta / Arame Solda ER70S-6 1.2mm', null, null, 'unitario', null, null, 0, 1, 0.15, 'kg');
-  insBomItem.run(3, 4, 'Tarugo Aço Nodular GGG40 150x150mm', null, null, 'linear_metros', 'Corpo do Bloco', 205, 5, 1, 0.21, 'metros');
-  insBomItem.run(3, 5, 'Kit Vedação Poliuretano Ø100mm', null, null, 'unitario', null, null, 0, 1, 1, 'jogos');
-  insBomItem.run(3, 9, 'Pórtico / Niple SAE 3/4" JIC', null, null, 'unitario', null, null, 0, 1, 4, 'un');
-  // BoM 4, 5, 6 (Semiacabados)
-  insBomItem.run(4, 1, 'Tubo Mecânico Seamless ST52 Ø120mm', null, null, 'linear_metros', 'Camisa', 850, 5, 1, 0.855, 'metros');
-  insBomItem.run(5, 2, 'Barra Cromada Aço SAE 1045 Ø50mm', null, null, 'linear_metros', 'Haste', 920, 5, 1, 0.925, 'metros');
-  insBomItem.run(6, 3, 'Barra Redonda Aço SAE 1045 Ø100mm', null, null, 'linear_metros', 'Êmbolo / Pistão', 85, 5, 1, 0.09, 'metros');
+  for (const b of BOMS_INICIAIS) {
+    insBom.run(b.id, b.nome, b.produtoId ?? null, JSON.stringify(b.componentes));
+    for (const it of b.itens || []) {
+      insBomItem.run(
+        b.id,
+        it.materialId ?? null,
+        it.materialNome,
+        it.componenteProdutoId ?? null,
+        it.componenteProdutoNome ?? null,
+        it.tipoConsumo ?? 'unitario',
+        it.nomePeca ?? null,
+        it.medidaMm ?? null,
+        it.perdaCorteMm ?? 0,
+        it.qtdPecasPorProduto ?? 1,
+        it.quantidadePorUnidade,
+        it.unidade ?? 'un'
+      );
+    }
+  }
 
   const insRot = db.prepare('INSERT INTO roteiros (id, produto_id, produto_nome, numero_desenho) VALUES (?, ?, ?, ?)');
-  insRot.run(1, 1, 'Cilindro Hidráulico CH-100', 'DES-100');
-  insRot.run(2, 2, 'Eixo Haste Especial Ø50mm', 'DES-050');
-  insRot.run(3, 3, 'Bloco Hidráulico 4 Vias', 'DES-400');
-  insRot.run(4, 4, 'Camisa Usinada CH-100', 'DES-100-CM');
-  insRot.run(5, 5, 'Haste Cromada CH-100', 'DES-100-HC');
-  insRot.run(6, 6, 'Êmbolo / Pistão CH-100', 'DES-100-EM');
-
   const insComp = db.prepare('INSERT INTO roteiro_componentes (id, roteiro_id, nome, ordem) VALUES (?, ?, ?, ?)');
-  insComp.run(1, 1, 'Soldagem de Conjunto', 1);
-  insComp.run(2, 1, 'Montagem & Teste Final', 2);
-  insComp.run(5, 2, 'Fabricação Eixo', 1);
-  insComp.run(6, 3, 'Usinagem Bloco', 1);
-  insComp.run(7, 4, 'Fabricação Camisa', 1);
-  insComp.run(8, 5, 'Fabricação Haste', 1);
-  insComp.run(9, 6, 'Fabricação Êmbolo', 1);
-
   const insOper = db.prepare(
     'INSERT INTO roteiro_operacoes (id, componente_id, titulo, descricao, centro, codigo_maquina_padrao, tempo, concluida, ordem) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?)'
   );
-  insOper.run(1, 1, 'Solda do Fundo na Camisa e Olhal na Haste', 'Solda MIG ER70S-6 1.2mm com inspeção visual', 'Solda MIG / Robotizada', 'SOL-01', 20, 1);
-  insOper.run(2, 2, 'Montagem Hidráulica e Teste 250 bar', 'Montagem com vedações, óleo ISO VG 68 e teste de estanqueidade', 'Banco de Testes Hidráulicos', 'TST-01', 25, 1);
-  insOper.run(5, 5, 'Corte Barra Cromada Ø50mm (1200mm)', 'Corte na serra fita com +5mm de sobremetal', 'Serra Fita (Corte)', 'SR-01', 10, 1);
-  insOper.run(6, 5, 'Torneamento de Pontas e Roscas', 'Usinagem de rosca M30x1.5', 'Centro de Usinagem / Torno CNC', 'CNC-01', 22, 2);
-  insOper.run(7, 5, 'Retífica Cilíndrica de Acabamento', 'Acabamento Ra 0.2µm', 'Retífica Cilíndrica', 'RET-01', 18, 3);
-  insOper.run(8, 6, 'Corte Tarugo GGG40 (205mm)', 'Corte de bloco bruto com +5mm de faceamento', 'Serra Fita (Corte)', 'SR-01', 12, 1);
-  insOper.run(9, 6, 'Furação Profunda e Pórticos SAE', 'Centro de usinagem CNC 4 vias', 'Centro de Usinagem / Torno CNC', 'CNC-01', 40, 2);
-  insOper.run(10, 6, 'Montagem de Pórticos e Teste 350 bar', 'Instalação dos 4 niples SAE e teste de pressão', 'Banco de Testes Hidráulicos', 'TST-01', 20, 3);
-  insOper.run(11, 7, 'Corte Tubo ST52 Ø120mm (850mm)', 'Corte na serra fita com +5mm de sobremetal', 'Serra Fita (Corte)', 'SR-01', 8, 1);
-  insOper.run(12, 7, 'Torneamento e Mandrilamento Interno H8', 'Mandrilamento de precisão da camisa Ø100H8', 'Centro de Usinagem / Torno CNC', 'CNC-01', 22, 2);
-  insOper.run(13, 8, 'Corte Barra Cromada Ø50mm (920mm)', 'Corte na serra fita com +5mm de sobremetal', 'Serra Fita (Corte)', 'SR-01', 6, 1);
-  insOper.run(14, 8, 'Usinagem de Pontas e Rosca da Haste', 'Chanfro, encosto e rosca de fixação do êmbolo', 'Centro de Usinagem / Torno CNC', 'CNC-01', 15, 2);
-  insOper.run(15, 8, 'Retífica Cilíndrica de Precisão h7', 'Acabamento superficial para vedação de haste', 'Retífica Cilíndrica', 'RET-01', 16, 3);
-  insOper.run(16, 9, 'Corte Barra Ø100mm (85mm)', 'Corte na serra fita com +5mm de sobremetal', 'Serra Fita (Corte)', 'SR-01', 5, 1);
-  insOper.run(17, 9, 'Torneamento CNC e Canais de Vedação', 'Furo central e alojamento dos anéis de poliuretano', 'Centro de Usinagem / Torno CNC', 'CNC-01', 14, 2);
+  for (const r of ROTEIROS_INICIAIS) {
+    insRot.run(r.id, r.produtoId, r.produtoNome, r.numeroDesenho ?? null);
+    r.componentes.forEach((c, ci) => {
+      insComp.run(c.id, r.id, c.nome, ci + 1);
+      c.operacoes.forEach((o, oi) => {
+        insOper.run(o.id, c.id, o.titulo, o.descricao ?? null, o.centro, o.codigoMaquinaPadrao ?? null, o.tempo, oi + 1);
+      });
+    });
+  }
 
   const insOp = db.prepare(
     'INSERT INTO ordens_producao (id, produto, produto_id, numero_desenho, serie, quantidade, data_inicio, previsao_entrega, status, progresso, operador, prioridade, observacoes, etapa_atual, status_estoque, op_pai_id, tipo_op, modo_liberacao_montagem) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  insOp.run('OP-001', 'Cilindro Hidráulico CH-100', 1, 'DES-100', 'CH-100', 10, today, d5, 'planejado', 0, 'Mariana Costa', 'alta', 'OP Pai de Montagem Final · Explosão automática para Camisa (OP-003), Haste (OP-004) e Êmbolo (OP-005).', 'Etapa 10 - Soldagem de Conjunto: Solda do Fundo na Camisa e Olhal na Haste', 'Liberado', null, 'pai_montagem', 'jogo_completo');
-  insOp.run('OP-002', 'Bloco Hidráulico 4 Vias', 3, 'DES-400', 'BH-400', 5, today, d4, 'planejado', 0, 'Alexandre Souza', 'media', 'Lote padrão unitário para usinagem e teste hidráulico 350 bar.', 'Etapa 10 - Usinagem Bloco: Corte Tarugo GGG40 (205mm)', 'Liberado', null, 'padrao', 'jogo_completo');
-  insOp.run('OP-003', 'Camisa Usinada CH-100', 4, 'DES-100-CM', 'CM-100', 10, today, d5, 'planejado', 0, 'Carlos Silva', 'alta', 'Componente semiacabado gerado automaticamente pela OP-001.', 'Etapa 10 - Fabricação Camisa: Corte Tubo ST52 Ø120mm (850mm)', 'Liberado', 'OP-001', 'filha_componente', 'jogo_completo');
-  insOp.run('OP-004', 'Haste Cromada CH-100', 5, 'DES-100-HC', 'HC-100', 10, today, d5, 'planejado', 0, 'João Pereira', 'alta', 'Componente semiacabado gerado automaticamente pela OP-001.', 'Etapa 10 - Fabricação Haste: Corte Barra Cromada Ø50mm (920mm)', 'Liberado', 'OP-001', 'filha_componente', 'jogo_completo');
-  insOp.run('OP-005', 'Êmbolo / Pistão CH-100', 6, 'DES-100-EM', 'EM-100', 10, today, d5, 'planejado', 0, 'Alexandre Souza', 'alta', 'Componente semiacabado gerado automaticamente pela OP-001.', 'Etapa 10 - Fabricação Êmbolo: Corte Barra Ø100mm (85mm)', 'Liberado', 'OP-001', 'filha_componente', 'jogo_completo');
-
   const insEt = db.prepare(
     'INSERT INTO op_etapas (op_id, numero_etapa, descricao_etapa, codigo_maquina_padrao, tempo_ciclo_minutos, saldo_residual, status_execucao) VALUES (?, ?, ?, ?, ?, ?, ?)'
   );
-  insEt.run('OP-001', 10, 'Soldagem de Conjunto: Solda do Fundo na Camisa e Olhal na Haste', 'SOL-01', 20, 10, 'Pendente');
-  insEt.run('OP-001', 20, 'Montagem & Teste Final: Montagem Hidráulica e Teste 250 bar', 'TST-01', 25, 10, 'Pendente');
-  insEt.run('OP-002', 10, 'Usinagem Bloco: Corte Tarugo GGG40 (205mm)', 'SR-01', 12, 5, 'Pendente');
-  insEt.run('OP-002', 20, 'Usinagem Bloco: Furação Profunda e Pórticos SAE', 'CNC-01', 40, 5, 'Pendente');
-  insEt.run('OP-002', 30, 'Usinagem Bloco: Montagem de Pórticos e Teste 350 bar', 'TST-01', 20, 5, 'Pendente');
-  insEt.run('OP-003', 10, 'Fabricação Camisa: Corte Tubo ST52 Ø120mm (850mm)', 'SR-01', 8, 10, 'Pendente');
-  insEt.run('OP-003', 20, 'Fabricação Camisa: Torneamento e Mandrilamento Interno H8', 'CNC-01', 22, 10, 'Pendente');
-  insEt.run('OP-004', 10, 'Fabricação Haste: Corte Barra Cromada Ø50mm (920mm)', 'SR-01', 6, 10, 'Pendente');
-  insEt.run('OP-004', 20, 'Fabricação Haste: Usinagem de Pontas e Rosca da Haste', 'CNC-01', 15, 10, 'Pendente');
-  insEt.run('OP-004', 30, 'Fabricação Haste: Retífica Cilíndrica de Precisão h7', 'RET-01', 16, 10, 'Pendente');
-  insEt.run('OP-005', 10, 'Fabricação Êmbolo: Corte Barra Ø100mm (85mm)', 'SR-01', 5, 10, 'Pendente');
-  insEt.run('OP-005', 20, 'Fabricação Êmbolo: Torneamento CNC e Canais de Vedação', 'CNC-01', 14, 10, 'Pendente');
-
   const insRes = db.prepare(
     'INSERT INTO op_reservas_material (op_id, material_id, material_nome, quantidade_necessaria, quantidade_reservada, unidade, atendido, faltante, detalhe_calculo) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  insRes.run('OP-001', 5, 'Kit Vedação Poliuretano Ø100mm', 10, 10, 'jogos', 1, 0, '1 jogos/un');
-  insRes.run('OP-001', 6, 'Óleo Hidráulico ISO VG 68', 25, 25, 'litros', 1, 0, '2,5 litros/un');
-  insRes.run('OP-001', 7, 'Vareta / Arame Solda ER70S-6 1.2mm', 3.5, 3.5, 'kg', 1, 0, '0,35 kg/un');
-  insRes.run('OP-001', 8, 'Olhal Forjado com Rótula Ø50mm', 10, 10, 'un', 1, 0, '1 un/un');
-  insRes.run('OP-002', 4, 'Tarugo Aço Nodular GGG40 150x150mm', 1.05, 1.05, 'metros', 1, 0, 'Corpo do Bloco: 1x 205mm (+5mm corte) = 0,21 m/un');
-  insRes.run('OP-002', 5, 'Kit Vedação Poliuretano Ø100mm', 5, 5, 'jogos', 1, 0, '1 jogos/un');
-  insRes.run('OP-002', 9, 'Pórtico / Niple SAE 3/4" JIC', 20, 20, 'un', 1, 0, '4 un/un');
-  insRes.run('OP-003', 1, 'Tubo Mecânico Seamless ST52 Ø120mm', 8.55, 8.55, 'metros', 1, 0, 'Camisa: 1x 850mm (+5mm corte) = 0,855 m/un');
-  insRes.run('OP-004', 2, 'Barra Cromada Aço SAE 1045 Ø50mm', 9.25, 9.25, 'metros', 1, 0, 'Haste: 1x 920mm (+5mm corte) = 0,925 m/un');
-  insRes.run('OP-005', 3, 'Barra Redonda Aço SAE 1045 Ø100mm', 0.9, 0.9, 'metros', 1, 0, 'Êmbolo / Pistão: 1x 85mm (+5mm corte) = 0,09 m/un');
+  for (const op of ORDENS_INICIAIS) {
+    insOp.run(
+      op.id,
+      op.produto,
+      op.produtoId ?? null,
+      op.numeroDesenho ?? null,
+      op.serie,
+      op.quantidade,
+      op.dataInicio,
+      op.previsaoEntrega ?? null,
+      op.status,
+      op.progresso,
+      op.operador,
+      op.prioridade ?? 'media',
+      op.observacoes ?? null,
+      op.etapaAtual ?? null,
+      op.statusEstoque ?? 'Liberado',
+      op.opPaiId ?? null,
+      op.tipoOp ?? 'padrao',
+      op.modoLiberacaoMontagem ?? 'jogo_completo'
+    );
+    for (const et of op.etapas || []) {
+      insEt.run(op.id, et.numeroEtapa, et.descricaoEtapa, et.codigoMaquinaPadrao, et.tempoCicloMinutos, et.saldoResidual, et.statusExecucao);
+    }
+    for (const r of op.reservasMaterial || []) {
+      insRes.run(op.id, r.materialId, r.materialNome, r.quantidadeNecessaria, r.quantidadeReservada, r.unidade ?? 'un', r.atendido ? 1 : 0, r.faltante, r.detalheCalculo ?? null);
+    }
+  }
 
   const insOs = db.prepare(
     'INSERT INTO ordens_servico (id, cliente, produto, produto_id, quantidade, data, valor, status, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
   );
-  insOs.run('OS-001', 'Hidráulica Industrial Sul', 'Cilindro Hidráulico CH-100', 1, 10, today, 32500, 'planejado', 'Fornecimento vinculado à OP-001 (Montagem Final)');
-  insOs.run('OS-002', 'Agro Máquinas Ltda', 'Bloco Hidráulico 4 Vias', 3, 5, today, 9800, 'planejado', 'Fornecimento vinculado à OP-002');
+  for (const os of ORDENS_SERVICO_INICIAIS) {
+    insOs.run(os.id, os.cliente, os.produto, os.produtoId ?? null, os.quantidade, os.data, os.valor, os.status, os.observacoes ?? null);
+  }
 
-  db.prepare(
+  const insInsp = db.prepare(
     'INSERT INTO inspecoes_qualidade (id, produto, num_op, tipo, resultado, observacoes, data, inspetor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).run(
-    1,
-    'OP-001 - Cilindro Hidráulico CH-100',
-    'OP-001',
-    'Dimensional',
-    'pendente',
-    'Aguardando conclusão das OPs filhas (Camisa, Haste e Êmbolo) e montagem final.',
-    today,
-    'Carlos Silva'
   );
+  for (const i of INSPECOES_INICIAIS) {
+    insInsp.run(i.id, i.produto, i.numOp ?? null, i.tipo, i.resultado, i.observacoes ?? null, i.data ?? todayDateStr(), i.inspetor ?? null);
+  }
 
-  appendAudit(
-    db,
-    'Administrador PCP',
-    'Base SQLite Inicializada',
-    'Banco relacional SQLite (WAL) inicializado com BOM Multinível (Camisa, Haste, Êmbolo), OPs dependentes e roteiros independentes.'
-  );
+  appendAudit(db, 'Sistema', 'Base SQLite Inicializada', AUDIT_INICIAL[0].detalhes);
 };
 
 export const buildFullSnapshot = (db: DatabaseSync) => {
@@ -533,7 +386,10 @@ export const buildFullSnapshot = (db: DatabaseSync) => {
 
   const stmtEtapasOp = db.prepare('SELECT * FROM op_etapas WHERE op_id = ? ORDER BY numero_etapa');
   const stmtResOp = db.prepare('SELECT * FROM op_reservas_material WHERE op_id = ? ORDER BY id');
-  const ordens = (db.prepare('SELECT * FROM ordens_producao ORDER BY rowid DESC').all() as Array<Record<string, unknown>>).map((op) => ({
+  const ordens = (db.prepare(
+    // OP pai mais nova primeiro, cada pai seguida das suas filhas (0002, 0002.001, ..., 0001, 0001.001, ...)
+    "SELECT * FROM ordens_producao ORDER BY CAST(substr(id, 1, CASE WHEN instr(id, '.') > 0 THEN instr(id, '.') - 1 ELSE length(id) END) AS INTEGER) DESC, id ASC, rowid DESC"
+  ).all() as Array<Record<string, unknown>>).map((op) => ({
     id: String(op.id),
     produto: String(op.produto),
     produtoId: op.produto_id !== null && op.produto_id !== undefined ? Number(op.produto_id) : undefined,

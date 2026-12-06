@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, CheckCircle2, AlertCircle } from 'lucide-react';
 import { Produto, TipoItemProduto } from '../../types';
+import { ehNumeroDesenhoValido } from '../../domain/numeracao';
 
 interface Props {
   isOpen: boolean;
@@ -13,6 +14,7 @@ interface Props {
     categoria: string;
     tipoItem?: TipoItemProduto;
     spec: string;
+    numeroDesenho?: string;
   }) => void;
 }
 
@@ -41,6 +43,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
 }) => {
   const [nome, setNome] = useState('');
   const [codigo, setCodigo] = useState('');
+  const [numeroDesenho, setNumeroDesenho] = useState('');
   const [categoria, setCategoria] = useState('Cilindros Hidráulicos');
   const [tipoItem, setTipoItem] = useState<TipoItemProduto>('acabado');
   const [spec, setSpec] = useState('');
@@ -50,12 +53,14 @@ export const ModalNovoProduto: React.FC<Props> = ({
     if (produtoParaEditar) {
       setNome(produtoParaEditar.nome);
       setCodigo(produtoParaEditar.codigo);
+      setNumeroDesenho(produtoParaEditar.numeroDesenho || '');
       setCategoria(produtoParaEditar.categoria || 'Cilindros Hidráulicos');
       setTipoItem(produtoParaEditar.tipoItem || 'acabado');
       setSpec(produtoParaEditar.spec || '');
     } else {
       setNome('');
       setCodigo('');
+      setNumeroDesenho('');
       setCategoria('Cilindros Hidráulicos');
       setTipoItem('acabado');
       setSpec('');
@@ -71,6 +76,10 @@ export const ModalNovoProduto: React.FC<Props> = ({
       setErro('O nome do produto é obrigatório.');
       return;
     }
+    if (numeroDesenho.trim() && !ehNumeroDesenhoValido(numeroDesenho)) {
+      setErro('Nº do desenho deve seguir o formato família.tipo.desenho, ex.: 001.002.001.');
+      return;
+    }
 
     onSalvar({
       id: produtoParaEditar ? produtoParaEditar.id : undefined,
@@ -79,6 +88,7 @@ export const ModalNovoProduto: React.FC<Props> = ({
       categoria,
       tipoItem,
       spec: spec.trim(),
+      numeroDesenho: numeroDesenho.trim(),
     });
 
     onClose();
@@ -150,6 +160,21 @@ export const ModalNovoProduto: React.FC<Props> = ({
                 onChange={(e) => setCodigo(e.target.value)}
                 placeholder="Ex: CH-100, CH100-HST"
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="fProdutoDesenhoInput" className="block text-sm font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                Nº do desenho
+              </label>
+              <input
+                id="fProdutoDesenhoInput"
+                type="text"
+                inputMode="numeric"
+                value={numeroDesenho}
+                onChange={(e) => setNumeroDesenho(e.target.value)}
+                placeholder="Família.tipo.desenho, ex: 001.002.001"
+                className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm font-mono text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden"
               />
             </div>
 

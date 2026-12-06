@@ -181,7 +181,7 @@ export const QrLabelsModal: React.FC<Props> = ({
                             {op.produto}
                           </h4>
                           <p className="text-[11px] font-mono text-slate-600 tabular-nums">
-                            Meta: {op.quantidade} pç · Desenho: {op.numeroDesenho || 'DES-001'}
+                            Meta: {op.quantidade} pç · Desenho: {op.numeroDesenho || '—'}
                           </p>
                         </div>
                         <div className="shrink-0">
