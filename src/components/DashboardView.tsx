@@ -87,6 +87,44 @@ export const DashboardView: React.FC<Props> = ({
   const maxRitmoDiario = Math.max(1, ...ritmoDiario.map((d) => d.pecasBoas));
   const totalPecasSemana = ritmoDiario.reduce((acc, d) => acc + d.pecasBoas, 0);
 
+  const [aba, setAba] = React.useState<'geral' | 'maquinas' | 'ordens'>('geral');
+  const ordensAtivas = ordens.filter((o) => o.status !== 'concluido');
+
+  const maquinasAgora = centros.map((c) => {
+    const parada = paradasAtivas.find((p) => p.codigoMaquina === c.codigo);
+    const emUso = apontamentos.filter((a) => a.status === 'Ativo' && a.codigoMaquina === c.codigo);
+    const estado: 'parada' | 'manutencao' | 'produzindo' | 'disponivel' = parada || c.status === 'parado'
+      ? 'parada'
+      : c.status === 'manutencao'
+      ? 'manutencao'
+      : emUso.length > 0
+      ? 'produzindo'
+      : 'disponivel';
+    const detalhe = parada
+      ? `Parada: ${parada.motivo}`
+      : emUso.length > 0
+      ? emUso.map((a) => `${a.numOp} · ${a.operadorNome}`).join(' | ')
+      : c.status === 'manutencao'
+      ? 'Em manutenção'
+      : 'Sem apontamento ativo';
+    return { centro: c, estado, detalhe };
+  });
+  const ordemEstado = { parada: 0, manutencao: 1, produzindo: 2, disponivel: 3 };
+  maquinasAgora.sort((a, b) => ordemEstado[a.estado] - ordemEstado[b.estado]);
+
+  const estiloEstado = {
+    parada: { rotulo: 'Parada', ponto: 'bg-red-500', pill: 'bg-red-500/15 text-red-600 dark:text-red-400' },
+    manutencao: { rotulo: 'Manutenção', ponto: 'bg-blue-500', pill: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
+    produzindo: { rotulo: 'Produzindo', ponto: 'bg-emerald-500', pill: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' },
+    disponivel: { rotulo: 'Disponível', ponto: 'bg-slate-400', pill: 'bg-slate-500/15 text-slate-600 dark:text-slate-300' },
+  };
+
+  const abas = [
+    { id: 'geral' as const, rotulo: 'Visão geral' },
+    { id: 'maquinas' as const, rotulo: `Máquinas (${centros.length})` },
+    { id: 'ordens' as const, rotulo: `Ordens (${ordensAtivas.length})` },
+  ];
+
   return (
     <div className="space-y-6">
       {/* Topo do Dashboard */}
@@ -152,19 +190,19 @@ export const DashboardView: React.FC<Props> = ({
 
       {/* Alerta de Parada Ativa no Chão de Fábrica (Andon) */}
       {paradasAtivas.length > 0 && (
-        <div className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 rounded-xl flex items-center justify-between gap-3 text-xs text-red-900 dark:text-red-200 animate-pulse">
+        <div className="p-3.5 bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800 rounded-xl flex items-center justify-between gap-3 text-xs text-red-900 dark:text-red-200 ">
           <div className="flex items-center gap-2.5">
             <AlertTriangle className="w-5 h-5 text-red-600 dark:text-red-400 shrink-0" />
             <span>
-              <strong>🚨 Alerta Chão de Fábrica:</strong> {paradasAtivas.length} máquina(s) com parada ativa ({paradasAtivas.map(p => `${p.codigoMaquina} - ${p.motivo}`).join(', ')}).
+              <strong>Alerta chão de fábrica:</strong> {paradasAtivas.length} máquina(s) com parada ativa ({paradasAtivas.map(p => `${p.codigoMaquina} - ${p.motivo}`).join(', ')}).
             </span>
           </div>
           <button
             type="button"
-            onClick={() => onNavegar('terminal-operador')}
-            className="font-bold underline hover:text-red-700 dark:hover:text-red-300 cursor-pointer shrink-0"
+            onClick={() => setAba('maquinas')}
+            className="font-bold underline hover:text-red-700 dark:hover:text-red-300 cursor-pointer shrink-0 min-h-11 px-1"
           >
-            Ver Terminal Operador →
+            Ver máquinas →
           </button>
         </div>
       )}
@@ -187,6 +225,32 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       )}
 
+      {/* Abas da tela */}
+      <div
+        role="tablist"
+        aria-label="Seções do dashboard"
+        className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 max-w-xl"
+      >
+        {abas.map((a) => (
+          <button
+            key={a.id}
+            type="button"
+            role="tab"
+            aria-selected={aba === a.id}
+            onClick={() => setAba(a.id)}
+            className={`min-h-11 rounded-lg text-sm font-bold transition-colors cursor-pointer ${
+              aba === a.id
+                ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white shadow-[inset_0_-2px_0_var(--color-amber-500)]'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+            }`}
+          >
+            {a.rotulo}
+          </button>
+        ))}
+      </div>
+
+      {aba === 'geral' && (
+      <>
       {/* Grid de Cards de KPI: OEE Real + OPs + Máquinas */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {/* Card 1: OEE Geral da Fábrica */}
@@ -359,6 +423,48 @@ export const DashboardView: React.FC<Props> = ({
         </div>
       </div>
 
+      </>
+      )}
+
+      {aba === 'maquinas' && (
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {maquinasAgora.map(({ centro, estado, detalhe }) => {
+            const st = estiloEstado[estado];
+            return (
+              <div
+                key={centro.id}
+                className={`p-4 rounded-xl border flex flex-col gap-2 ${
+                  estado === 'parada'
+                    ? 'border-red-400/60 bg-red-500/5 dark:border-red-800'
+                    : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${st.ponto}`} />
+                    <span className="text-sm font-bold text-slate-800 dark:text-slate-100 truncate">{centro.nome}</span>
+                  </div>
+                  <span className={`text-xs font-bold px-2 py-0.5 rounded-full whitespace-nowrap ${st.pill}`}>{st.rotulo}</span>
+                </div>
+                <div className="text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between gap-2">
+                  <span className="truncate">{detalhe}</span>
+                  <span className="font-mono shrink-0">{centro.codigo}</span>
+                </div>
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => onNavegar('painel-andon')}
+            className="min-h-11 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-sm font-semibold text-blue-600 dark:text-blue-400 cursor-pointer"
+          >
+            Abrir Painel Andon →
+          </button>
+        </div>
+      )}
+
+      {aba === 'ordens' && (
+      <>
       {/* Seção: OPs em Destaque & Últimas Atividades */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Ordens em Andamento Recentes */}
@@ -377,7 +483,7 @@ export const DashboardView: React.FC<Props> = ({
           </div>
 
           <div className="divide-y divide-slate-100 dark:divide-slate-800">
-            {ordens.slice(0, 4).map((o) => (
+            {ordensAtivas.slice(0, 8).map((o) => (
               <div key={o.id} className="py-3 flex items-center justify-between gap-3">
                 <div className="space-y-0.5">
                   <div className="flex items-center gap-2">
@@ -420,7 +526,7 @@ export const DashboardView: React.FC<Props> = ({
         <div className="p-5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">
-              📜 Atividades e Apontamentos Recentes
+              Atividades e apontamentos recentes
             </h3>
             <button
               onClick={() => onNavegar('historico')}
@@ -444,6 +550,8 @@ export const DashboardView: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 };
