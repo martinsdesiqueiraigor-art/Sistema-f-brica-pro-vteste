@@ -11,9 +11,11 @@ import {
   QrCode,
   GitBranch,
   FileText,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react';
 import { OrdemProducao, ApontamentoMES, DesenhoAnexo } from '../types';
-import { buildQrEtapa, buildQrOp, formatarDesenho, parseScanCode } from '../domain';
+import { buildQrEtapa, buildQrOp, formatarDesenho, parseScanCode, resumoExecucaoOp } from '../domain';
 import { QrCodeImg } from './QrCodeImg';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
 import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
@@ -36,6 +38,7 @@ export const ConsultaOPView: React.FC<Props> = ({
   const [scannerOpen, setScannerOpen] = useState(false);
   const [desenhoViewerOpen, setDesenhoViewerOpen] = useState(false);
   const [avisoCsv, setAvisoCsv] = useState<string | null>(null);
+  const [verFilhas, setVerFilhas] = useState(false);
 
   useEffect(() => {
     if (opInicialId) {
@@ -276,6 +279,108 @@ export const ConsultaOPView: React.FC<Props> = ({
               </div>
             </div>
           </div>
+
+          {/* Status das OPs filhas */}
+          {opsFilhas.length > 0 && (() => {
+            const contagem = {
+              concluido: opsFilhas.filter((f) => f.status === 'concluido').length,
+              producao: opsFilhas.filter((f) => f.status === 'producao').length,
+            };
+            const outras = opsFilhas.length - contagem.concluido - contagem.producao;
+            return (
+              <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs">
+                <button
+                  type="button"
+                  onClick={() => setVerFilhas((v) => !v)}
+                  aria-expanded={verFilhas}
+                  className="w-full flex items-center justify-between gap-3 p-5 text-left cursor-pointer"
+                >
+                  <div>
+                    <h3 className="text-base font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
+                      <GitBranch className="w-5 h-5 text-amber-500" />
+                      Status das OPs filhas ({opsFilhas.length})
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                      {contagem.concluido} concluída(s) · {contagem.producao} em produção · {outras} aguardando
+                    </p>
+                  </div>
+                  {verFilhas ? (
+                    <ChevronDown className="w-5 h-5 text-slate-400 shrink-0" />
+                  ) : (
+                    <ChevronRight className="w-5 h-5 text-slate-400 shrink-0" />
+                  )}
+                </button>
+                {verFilhas && (
+                  <div className="px-5 pb-5 grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {opsFilhas.map((filha) => {
+                      const r = resumoExecucaoOp(filha, apontamentos);
+                      const pct = Math.max(0, Math.min(100, filha.progresso || 0));
+                      return (
+                        <button
+                          key={filha.id}
+                          type="button"
+                          onClick={() => {
+                            setOpSelecionadaId(filha.id);
+                            setVerFilhas(false);
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          }}
+                          className="w-full min-w-0 text-left p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/40 hover:border-amber-400 cursor-pointer"
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="font-mono font-bold text-amber-700 dark:text-amber-400 text-sm">{filha.id}</div>
+                              <div className="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate">{filha.produto}</div>
+                            </div>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
+                                filha.status === 'concluido'
+                                  ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                                  : filha.status === 'producao'
+                                  ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                                  : filha.status === 'teste'
+                                  ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'
+                                  : 'bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300'
+                              }`}
+                            >
+                              {filha.status}
+                            </span>
+                          </div>
+                          <div className="mt-2.5 flex items-center gap-2">
+                            <div className="flex-1 h-2 rounded-full bg-slate-200 dark:bg-slate-700 overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${pct >= 100 ? 'bg-emerald-500' : 'bg-amber-500'}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                            <span className="text-xs font-bold font-mono tabular-nums text-slate-700 dark:text-slate-200 w-10 text-right">{pct}%</span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-3 gap-2 text-[11px]">
+                            <div>
+                              <div className="text-slate-400 uppercase font-semibold text-[10px]">Prontas</div>
+                              <div className="font-bold text-emerald-600 dark:text-emerald-400">{r.pecasBoas}/{filha.quantidade}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-400 uppercase font-semibold text-[10px]">Refugo</div>
+                              <div className={`font-bold ${r.refugo > 0 ? 'text-red-600 dark:text-red-400' : 'text-slate-600 dark:text-slate-300'}`}>{r.refugo}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-400 uppercase font-semibold text-[10px]">Etapas</div>
+                              <div className="font-bold text-slate-700 dark:text-slate-200">{r.etapasConcluidas}/{r.totalEtapas}</div>
+                            </div>
+                          </div>
+                          {r.etapaAtual && filha.status !== 'concluido' && (
+                            <div className="mt-2 text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              Etapa atual: <span className="font-semibold text-slate-700 dark:text-slate-300">{r.etapaAtual}</span>
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Matérias-Primas & Insumos Alocados (BoM) */}
           {opAtual.reservasMaterial && opAtual.reservasMaterial.length > 0 && (
