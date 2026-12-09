@@ -32,9 +32,21 @@ export const EstoqueView: React.FC<Props> = ({
 
   // Métricas de Almoxarifado em Tempo Real
   const totalItens = materiais.length;
-  const totalFisico = round3(materiais.reduce((acc, m) => acc + (m.quantidade || 0), 0));
-  const totalReservado = round3(materiais.reduce((acc, m) => acc + (m.reservado || 0), 0));
-  const totalDisponivel = round3(materiais.reduce((acc, m) => acc + Math.max(0, (m.quantidade || 0) - (m.reservado || 0)), 0));
+  // Somar metros com peças e jogos não faz sentido: soma por unidade.
+  const somarPorUnidade = (valor: (m: (typeof materiais)[number]) => number): string => {
+    const porUnidade = new Map<string, number>();
+    materiais.forEach((m) => {
+      const u = (m.unidade || 'un').trim();
+      porUnidade.set(u, round3((porUnidade.get(u) || 0) + valor(m)));
+    });
+    const partes = [...porUnidade.entries()]
+      .filter(([, v]) => v > 0)
+      .map(([u, v]) => `${fmtNum(v)} ${u === 'metros' ? 'm' : u}`);
+    return partes.length > 0 ? partes.join(' · ') : '0';
+  };
+  const totalFisico = somarPorUnidade((m) => m.quantidade || 0);
+  const totalReservado = somarPorUnidade((m) => m.reservado || 0);
+  const totalDisponivel = somarPorUnidade((m) => Math.max(0, (m.quantidade || 0) - (m.reservado || 0)));
   const itensCriticos = materiais.filter((m) => {
     const disp = round3((m.quantidade || 0) - (m.reservado || 0));
     return disp <= 0 || (m.quantidade || 0) <= (m.minimo || 0);
@@ -70,7 +82,7 @@ export const EstoqueView: React.FC<Props> = ({
             className="px-3.5 py-2 bg-slate-800 hover:bg-slate-900 dark:bg-amber-600 dark:hover:bg-amber-500 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Novo Item</span>
+            <span>Novo Item</span>
           </button>
         </div>
       </div>
@@ -93,7 +105,7 @@ export const EstoqueView: React.FC<Props> = ({
           </div>
           <div>
             <span className="text-[10px] font-semibold text-slate-400 uppercase block">Saldo Físico</span>
-            <strong className="text-base font-extrabold text-slate-800 dark:text-slate-100">{fmtNum(totalFisico)} un/m</strong>
+            <strong className="text-sm font-extrabold text-slate-800 dark:text-slate-100 leading-snug block">{totalFisico}</strong>
           </div>
         </div>
 
@@ -103,7 +115,7 @@ export const EstoqueView: React.FC<Props> = ({
           </div>
           <div>
             <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 uppercase block">Reservado OPs</span>
-            <strong className="text-base font-extrabold text-amber-700 dark:text-amber-300">{fmtNum(totalReservado)} un/m</strong>
+            <strong className="text-sm font-extrabold text-amber-700 dark:text-amber-300 leading-snug block">{totalReservado}</strong>
           </div>
         </div>
 
@@ -113,7 +125,7 @@ export const EstoqueView: React.FC<Props> = ({
           </div>
           <div>
             <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 uppercase block">Disponível Real</span>
-            <strong className="text-base font-extrabold text-emerald-700 dark:text-emerald-300">{fmtNum(totalDisponivel)} un/m</strong>
+            <strong className="text-sm font-extrabold text-emerald-700 dark:text-emerald-300 leading-snug block">{totalDisponivel}</strong>
           </div>
         </div>
 
@@ -194,7 +206,7 @@ export const EstoqueView: React.FC<Props> = ({
                     </div>
                     {isLinear && m.comprimentoBarraPadrao && (
                       <span className="text-[10px] font-normal text-slate-400 block">
-                        ≈ {(m.quantidade / m.comprimentoBarraPadrao).toFixed(1)} barras de {m.comprimentoBarraPadrao}m
+                        ≈ {fmtNum(Math.round((m.quantidade / m.comprimentoBarraPadrao) * 10) / 10)} barras de {m.comprimentoBarraPadrao}m
                       </span>
                     )}
                   </td>
@@ -214,7 +226,7 @@ export const EstoqueView: React.FC<Props> = ({
                     </span>
                     {isLinear && m.comprimentoBarraPadrao && (
                       <span className="text-[10px] font-normal text-slate-400 block">
-                        ≈ {(disponivel / m.comprimentoBarraPadrao).toFixed(1)} barras de {m.comprimentoBarraPadrao}m
+                        ≈ {fmtNum(Math.round((disponivel / m.comprimentoBarraPadrao) * 10) / 10)} barras de {m.comprimentoBarraPadrao}m
                       </span>
                     )}
                   </td>

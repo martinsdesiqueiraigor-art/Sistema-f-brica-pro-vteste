@@ -748,7 +748,7 @@ export const ModalNovaInspecao: React.FC<{
               >
                 <option value="aprovado">Aprovado</option>
                 <option value="reprovado">Reprovado</option>
-                <option value="pendente">⏳ Pendente</option>
+                <option value="pendente">Pendente</option>
               </select>
             </div>
           </div>

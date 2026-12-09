@@ -15,7 +15,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { OrdemProducao, ApontamentoMES, DesenhoAnexo } from '../types';
-import { buildQrEtapa, buildQrOp, formatarDesenho, parseScanCode, resumoExecucaoOp } from '../domain';
+import { buildQrEtapa, buildQrOp, formatarDesenho, parseScanCode, resumoExecucaoOp, rotuloStatusOrdem } from '../domain';
 import { QrCodeImg } from './QrCodeImg';
 import { BarcodeScannerModal } from './modals/BarcodeScannerModal';
 import { DesenhoViewerModal } from './modals/DesenhoViewerModal';
@@ -115,7 +115,7 @@ export const ConsultaOPView: React.FC<Props> = ({
           >
             {ordens.map((o) => (
               <option key={o.id} value={o.id}>
-                {o.id} - {o.produto} ({o.status.toUpperCase()})
+                {o.id} - {o.produto} ({rotuloStatusOrdem(o.status)})
               </option>
             ))}
           </select>
@@ -194,7 +194,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                         : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                     }`}
                   >
-                    {opAtual.status}
+                    {rotuloStatusOrdem(opAtual.status)}
                   </span>
                 </div>
                 <p className="text-xs text-slate-500 mt-1">
@@ -730,7 +730,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                 <div>
                   <p><strong>QUANTIDADE PROGRAMADA:</strong> {opAtual.quantidade} peças</p>
                   <p className="mt-1"><strong>DATA DE CRIAÇÃO:</strong> {opAtual.dataInicio}</p>
-                  <p className="mt-1"><strong>STATUS DA OP:</strong> {opAtual.status.toUpperCase()}</p>
+                  <p className="mt-1"><strong>STATUS DA OP:</strong> {rotuloStatusOrdem(opAtual.status).toUpperCase()}</p>
                   <p className="mt-1"><strong>STATUS ESTOQUE:</strong> {opAtual.statusEstoque || 'LIBERADO'}</p>
                   <p className="mt-1"><strong>RESPONSÁVEL PCP:</strong> {opAtual.operador}</p>
                 </div>

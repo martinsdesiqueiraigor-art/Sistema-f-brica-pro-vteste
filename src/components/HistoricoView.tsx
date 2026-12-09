@@ -397,11 +397,13 @@ export const HistoricoView: React.FC<Props> = ({
                     </td>
                   </tr>
                 ) : (
-                  pageData.items.map((a) => {
+                  pageData.items.map((a, idx) => {
                     const val = a.validacaoStatus || 'Aprovado';
                     return (
                       <tr key={a.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
-                        <td className="py-2.5 px-3 font-mono text-slate-400">#{a.id}</td>
+                        <td className="py-2.5 px-3 font-mono text-slate-400" title={`Registro ${a.id}`}>
+                          {(pageData.page - 1) * pageData.pageSize + idx + 1}
+                        </td>
                         <td className="py-2.5 px-3 font-mono font-bold text-amber-600 dark:text-amber-400">
                           {a.numOp}
                         </td>

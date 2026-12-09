@@ -8,6 +8,7 @@ import {
   proximoIdOpPai,
   recalcularOpAoEditarLote,
   round3,
+  rotuloStatusOrdem,
 } from '../domain';
 import { OrdemProducao, OrdemServico, PrioridadeOrdem, StatusOrdem } from '../types';
 import { apiClient, isOnlineServerSession } from './apiClient';
@@ -300,7 +301,7 @@ export const pcpService = {
       data: nextState,
       notifications: [
         {
-          mensagem: `⏩ Ordem ${alvo.id} avançou para ${novoProg}% (${novoStatus})`,
+          mensagem: `Ordem ${alvo.id} avançou para ${novoProg}% (${rotuloStatusOrdem(novoStatus)})`,
           tipo: 'success',
         },
       ],

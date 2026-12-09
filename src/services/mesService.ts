@@ -111,7 +111,7 @@ export const mesService = {
     });
 
     notifications.push({
-      mensagem: `▶️ Operador ${operadorAtivo.nome} iniciou Etapa ${numeroEtapa} da OP ${numOp} em ${codigoMaquina}`,
+      mensagem: `Operador ${operadorAtivo.nome} iniciou Etapa ${numeroEtapa} da OP ${numOp} em ${codigoMaquina}`,
       tipo: 'success',
     });
 

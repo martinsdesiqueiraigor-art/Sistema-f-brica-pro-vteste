@@ -115,7 +115,7 @@ export const RoteiroView: React.FC<Props> = ({
             className="px-3.5 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Produto</span>
+            <span>Produto</span>
           </button>
           <button
             id="btnNovoComponenteRoteiro"
@@ -124,7 +124,7 @@ export const RoteiroView: React.FC<Props> = ({
             className="px-3.5 py-2 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-md transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Componente</span>
+            <span>Componente</span>
           </button>
         </div>
       </div>
@@ -362,7 +362,7 @@ export const RoteiroView: React.FC<Props> = ({
                               className="px-2 py-1 bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 text-slate-800 dark:text-slate-200 rounded text-[11px] font-semibold flex items-center gap-1"
                             >
                               <Plus className="w-3 h-3" />
-                              <span>+ Op</span>
+                              <span>Op</span>
                             </button>
                             <button
                               type="button"

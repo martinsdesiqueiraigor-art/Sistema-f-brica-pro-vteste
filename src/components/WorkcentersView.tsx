@@ -106,7 +106,7 @@ export const WorkcentersView: React.FC<Props> = ({
             className="px-4 py-2 bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Nova Máquina / Centro</span>
+            <span>Nova Máquina / Centro</span>
           </button>
         </div>
       </div>

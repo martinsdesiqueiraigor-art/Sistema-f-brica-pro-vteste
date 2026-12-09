@@ -63,7 +63,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
   const [previsaoEntrega, setPrevisaoEntrega] = useState(
     new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]
   );
-  const [status, setStatus] = useState<StatusOrdem>('producao');
+  const [status, setStatus] = useState<StatusOrdem>('planejado');
   const [operador, setOperador] = useState(operadores[0] || '');
   const [prioridade, setPrioridade] = useState<PrioridadeOrdem>('media');
   const [observacoes, setObservacoes] = useState('');
@@ -90,7 +90,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       setQuantidade(1);
       setDataInicio(new Date().toISOString().split('T')[0]);
       setPrevisaoEntrega(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
-      setStatus('producao');
+      setStatus('planejado');
       setOperador(operadores[0] || '');
       setPrioridade('media');
       setObservacoes('');
@@ -551,7 +551,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 <option value="planejado">Planejado (Aguardando)</option>
                 <option value="producao">Em Produção (Chão de Fábrica)</option>
                 <option value="teste">Teste Hidráulico / Controle</option>
-                <option value="pendente">⏳ Pendente / Parado</option>
+                <option value="pendente">Pendente / Parado</option>
                 <option value="concluido">Concluído (100%)</option>
               </select>
             </div>

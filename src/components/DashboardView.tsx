@@ -188,7 +188,7 @@ export const DashboardView: React.FC<Props> = ({
             className="px-4 py-1.5 rounded-lg bg-slate-900 dark:bg-amber-600 hover:bg-slate-800 text-white text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Nova OP</span>
+            <span>Nova OP</span>
           </button>
         </div>
       </div>
@@ -377,7 +377,7 @@ export const DashboardView: React.FC<Props> = ({
                   <div className="flex justify-between text-xs">
                     <span className="font-semibold text-slate-700 dark:text-slate-300">{st.label}</span>
                     <span className="text-slate-500 font-mono">
-                      {st.count} un ({perc}%)
+                      {st.count} {st.count === 1 ? 'OP' : 'OPs'} ({perc}%)
                     </span>
                   </div>
                   <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">

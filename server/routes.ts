@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Router } from 'express';
 import type { Response } from 'express';
-import { round3 } from '../src/domain/formatters.ts';
+import { rotuloStatusOrdem, round3 } from '../src/domain/formatters.ts';
 import {
   calcularAgingOps,
   calcularOeePorMaquina,
@@ -1063,7 +1063,7 @@ export const createApiRouter = (): Router => {
         const notifications = [];
         if (multiAviso) notifications.push({ mensagem: multiAviso, tipo: 'warning' });
         notifications.push({
-          mensagem: `▶️ Operador ${opNome} iniciou Etapa ${numeroEtapa} da OP ${numOp} em ${codigoMaquina}`,
+          mensagem: `Operador ${opNome} iniciou Etapa ${numeroEtapa} da OP ${numOp} em ${codigoMaquina}`,
           tipo: 'success',
         });
         publishAndonEvent('apontamento_iniciado', { codigoMaquina, numOp });
@@ -2351,7 +2351,7 @@ export const createApiRouter = (): Router => {
         ok: true,
         data: snapshot,
         notifications: [
-          { mensagem: `⏩ Ordem ${id} avançou para ${novoProg}% (${novoStatus})`, tipo: 'success' },
+          { mensagem: `Ordem ${id} avançou para ${novoProg}% (${rotuloStatusOrdem(novoStatus)})`, tipo: 'success' },
         ],
       });
     }
