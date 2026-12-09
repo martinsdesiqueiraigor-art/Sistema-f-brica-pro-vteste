@@ -40,6 +40,7 @@ import {
   Produto,
 } from '../types';
 import {
+  apontamentosConcluidosHoje,
   formatarDesenho,
   formatarDuracaoHMS,
   revisaoDesatualizada,
@@ -212,7 +213,6 @@ export const TerminalOperadorView: React.FC<Props> = ({
   const paradasAtivas = paradas.filter((p) => p.status === 'Ativa');
 
   // Histórico do turno atual (apontamentos fechados do operador hoje)
-  const hojeStr = new Date().toISOString().split('T')[0];
   const encontrarDesenhoDaOp = (op?: OrdemProducao): DesenhoAnexo | undefined => {
     if (!op) return undefined;
     return (
@@ -228,12 +228,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
       )
     : [];
 
-  const historicoHoje = apontamentos.filter(
-    (a) =>
-      a.operadorMatricula === operadorAtivo.matricula &&
-      a.status === 'Concluido' &&
-      a.dataHoraInicio.startsWith(hojeStr)
-  );
+  const historicoHoje = apontamentosConcluidosHoje(apontamentos, operadorAtivo.matricula);
   const historicoHojeValidos = historicoHoje.filter(
     (a) => a.validacaoStatus !== 'Rejeitado'
   );
