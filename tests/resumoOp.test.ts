@@ -78,3 +78,18 @@ test('ritmo do dashboard conta só peças prontas (última etapa), no dia local'
   assert.equal(ritmo[6].pecasBoas, 8);
   assert.equal(ritmo[6].isToday, true);
 });
+
+test('meta do Andon usa o ciclo da próxima etapa que espera na máquina', async () => {
+  const { cicloProximaEtapaDaMaquina, calcularCapacidadePecasDia } = await import('../src/domain/indicadores.ts');
+  const ordens = [
+    { id: '0001', status: 'concluido', etapas: [{ codigoMaquinaPadrao: 'TR-01', statusExecucao: 'Pendente', tempoCicloMinutos: 99 }] },
+    { id: '0001.001', status: 'producao', etapas: [
+      { codigoMaquinaPadrao: 'TR-01', statusExecucao: 'Concluída', tempoCicloMinutos: 40 },
+      { codigoMaquinaPadrao: 'TR-01', statusExecucao: 'Pendente', tempoCicloMinutos: 30 },
+    ] },
+  ] as unknown as OrdemProducao[];
+  assert.equal(cicloProximaEtapaDaMaquina('TR-01', ordens), 30);
+  assert.equal(cicloProximaEtapaDaMaquina('XX', ordens), null);
+  // Torno 16 h × 90% ÷ 30 min = 28 pç/dia (mesmo número de Postos & Máquinas)
+  assert.equal(calcularCapacidadePecasDia(16, 90, 30), 28);
+});

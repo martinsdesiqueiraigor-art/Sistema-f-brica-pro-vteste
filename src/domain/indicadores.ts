@@ -606,3 +606,22 @@ export const filtrarPaginarApontamentosHistorico = ({
   };
 };
 
+
+/**
+ * Tempo de ciclo (min/pç) da próxima etapa que espera nesta máquina, nas OPs
+ * ainda não concluídas (ordem da lista de OPs). Usado para a meta do Andon
+ * quando a máquina está livre. null = nenhuma etapa aguardando.
+ */
+export const cicloProximaEtapaDaMaquina = (
+  codigoMaquina: string,
+  ordens: OrdemProducao[]
+): number | null => {
+  for (const op of ordens) {
+    if (op.status === 'concluido') continue;
+    const et = (op.etapas || []).find(
+      (e) => e.codigoMaquinaPadrao === codigoMaquina && e.statusExecucao !== 'Concluída' && e.tempoCicloMinutos > 0
+    );
+    if (et) return et.tempoCicloMinutos;
+  }
+  return null;
+};

@@ -1837,7 +1837,52 @@ export const TerminalOperadorView: React.FC<Props> = ({
             Nenhum apontamento finalizado hoje para este operador.
           </p>
         ) : (
-          <div className="overflow-x-auto">
+          <>
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+            {historicoHoje.map((item) => (
+              <div
+                key={item.id}
+                className={`py-3 px-1 space-y-1 ${
+                  etapaRecemConcluida?.apontamentoId === item.id ? 'bg-emerald-500/10 rounded-lg' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                    {item.numOp} · Etapa {item.numeroEtapa}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                      item.validacaoStatus === 'Pendente'
+                        ? 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                        : item.validacaoStatus === 'Rejeitado'
+                        ? 'bg-red-100 dark:bg-red-950/60 text-red-700 dark:text-red-300'
+                        : 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400'
+                    }`}
+                  >
+                    {item.validacaoStatus === 'Pendente'
+                      ? 'Pendente Supervisão'
+                      : item.validacaoStatus === 'Rejeitado'
+                      ? 'Rejeitado'
+                      : 'Fechado'}
+                  </span>
+                </div>
+                <div className="text-xs text-slate-600 dark:text-slate-300">{item.descricaoEtapa}</div>
+                <div className="text-xs text-slate-500">
+                  <span className="font-mono">{item.codigoMaquina}</span>
+                  {' · '}
+                  {new Date(item.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                  {item.dataHoraFim
+                    ? ` às ${new Date(item.dataHoraFim).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+                    : ''}
+                  {' · '}
+                  <strong className="text-emerald-600 dark:text-emerald-400">{item.qtdBoas} boas</strong>
+                  {' · '}
+                  <strong className="text-red-600 dark:text-red-400">{item.refugo || 0} refugo</strong>
+                </div>
+              </div>
+            ))}
+          </div>
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-xs text-left">
               <thead>
                 <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase text-[10px]">
@@ -1901,6 +1946,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
               </tbody>
             </table>
           </div>
+          </>
         )}
       </div>
 
