@@ -813,3 +813,36 @@ export const apontamentosConcluidosHoje = (
     return !Number.isNaN(ms) && dataLocalIso(new Date(ms)) === hoje;
   });
 };
+
+export interface ResumoExecucaoOp {
+  /** Peças boas na última etapa (peças prontas) */
+  pecasBoas: number;
+  refugo: number;
+  etapasConcluidas: number;
+  totalEtapas: number;
+  /** Etapa em execução ou próxima pendente; null se tudo concluído/sem roteiro */
+  etapaAtual: string | null;
+}
+
+/** Resumo de execução de uma OP a partir dos apontamentos concluídos e não rejeitados. */
+export const resumoExecucaoOp = (op: OrdemProducao, apontamentos: ApontamentoMES[]): ResumoExecucaoOp => {
+  const validos = apontamentos.filter(
+    (a) => a.numOp === op.id && a.status === 'Concluido' && a.validacaoStatus !== 'Rejeitado'
+  );
+  const etapas = op.etapas || [];
+  const ultima = etapas.length > 0 ? etapas[etapas.length - 1].numeroEtapa : null;
+  const pecasBoas = validos
+    .filter((a) => (ultima !== null ? a.numeroEtapa === ultima : true))
+    .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+  const refugo = validos.reduce((acc, a) => acc + (a.refugo || 0), 0);
+  const atual =
+    etapas.find((e) => e.statusExecucao === 'Em Execução') ||
+    etapas.find((e) => e.statusExecucao === 'Pendente');
+  return {
+    pecasBoas,
+    refugo,
+    etapasConcluidas: etapas.filter((e) => e.statusExecucao === 'Concluída').length,
+    totalEtapas: etapas.length,
+    etapaAtual: atual ? `Et.${atual.numeroEtapa} ${atual.descricaoEtapa}` : null,
+  };
+};
