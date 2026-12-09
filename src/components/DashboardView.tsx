@@ -25,7 +25,7 @@ import {
   ParadaMaquina,
   ParametrosSistema,
 } from '../types';
-import { calcularOeeGlobal, calcularRitmoProducaoDiaria } from '../domain';
+import { apontamentosDePecasProntas, calcularOeeGlobal, calcularRitmoProducaoDiaria } from '../domain';
 
 interface Props {
   ordens: OrdemProducao[];
@@ -65,13 +65,17 @@ export const DashboardView: React.FC<Props> = ({
     paradasAtivas,
     centrosParados,
     centrosAtivos,
-    totalPecasBoas,
     taxaQualidade,
     taxaDisponibilidade,
     taxaPerformance,
     oeeGeral,
     temProducao,
   } = calcularOeeGlobal({ centros, paradas, apontamentos });
+
+  // Peças prontas = boas na última etapa de cada OP (sem contar a mesma peça em cada etapa).
+  const totalPecasProntas = apontamentosDePecasProntas(apontamentos, ordens)
+    .filter((a) => a.status === 'Concluido' && a.validacaoStatus !== 'Rejeitado')
+    .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
 
   const materiaisBaixos = materiais.filter((m) => m.quantidade <= m.minimo);
 
@@ -84,7 +88,7 @@ export const DashboardView: React.FC<Props> = ({
     { label: 'Pendentes', count: pendentes, color: 'bg-red-500', text: 'text-red-600 dark:text-red-400' },
   ];
 
-  const ritmoDiario = calcularRitmoProducaoDiaria({ apontamentos, dias: 7 });
+  const ritmoDiario = calcularRitmoProducaoDiaria({ apontamentos, ordens, dias: 7 });
   const maxRitmoDiario = Math.max(1, ...ritmoDiario.map((d) => d.pecasBoas));
   const totalPecasSemana = ritmoDiario.reduce((acc, d) => acc + d.pecasBoas, 0);
 
@@ -349,7 +353,7 @@ export const DashboardView: React.FC<Props> = ({
             {concluidas} <span className="text-xs font-normal text-slate-400">de {total}</span>
           </div>
           <div className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1">
-            {totalPecasBoas} peças aprovadas no chão
+            {totalPecasProntas} peças prontas (última etapa)
           </div>
         </div>
       </div>
@@ -396,11 +400,11 @@ export const DashboardView: React.FC<Props> = ({
                 Ritmo de Produção Diária (7 dias)
               </h3>
               <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold font-mono tabular-nums flex items-center gap-0.5">
-                <ArrowUpRight className="w-3.5 h-3.5" /> {totalPecasSemana} pçs boas
+                <ArrowUpRight className="w-3.5 h-3.5" /> {totalPecasSemana} pçs prontas
               </span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Peças boas apontadas e concluídas nos terminais nos últimos 7 dias
+              Peças boas que saíram da última etapa da OP nos últimos 7 dias
             </p>
           </div>
 

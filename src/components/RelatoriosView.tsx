@@ -137,6 +137,13 @@ export const RelatoriosView: React.FC<Props> = ({
     });
   }, [online, oeeOnline, centros, paradas, apontamentos, ordens, metaOeePadrao, filtroMaquina, dataInicio, dataFim]);
 
+  // Média só das máquinas que produziram no período; sem produção = "—".
+  const oeeMedido = oeeItems.filter((m) => m.temProducao !== false);
+  const oeeMedio =
+    oeeMedido.length > 0
+      ? Math.round(oeeMedido.reduce((a, b) => a + b.oee, 0) / oeeMedido.length)
+      : null;
+
   const paretoItems = useMemo(() => {
     if (online && paretoOnline) return paretoOnline;
     return calcularParetoParadas({
@@ -374,7 +381,8 @@ export const RelatoriosView: React.FC<Props> = ({
 
               <div className="space-y-3">
                 {oeeItems.map((m) => {
-                  const atingiu = m.oee >= m.metaOee;
+                  const semProducao = m.temProducao === false;
+                  const atingiu = !semProducao && m.oee >= m.metaOee;
                   return (
                     <div key={m.codigoMaquina} className="space-y-1">
                       <div className="flex items-center justify-between text-xs">
@@ -386,14 +394,16 @@ export const RelatoriosView: React.FC<Props> = ({
                         </span>
                         <span
                           className={`font-mono tabular-nums font-bold ${
-                            atingiu
+                            semProducao
+                              ? 'text-slate-400 font-medium'
+                              : atingiu
                               ? 'text-emerald-600 dark:text-emerald-400'
                               : m.oee >= 65
                               ? 'text-amber-600 dark:text-amber-400'
                               : 'text-red-600 dark:text-red-400'
                           }`}
                         >
-                          {m.oee}%
+                          {semProducao ? 'sem produção' : `${m.oee}%`}
                         </span>
                       </div>
                       <div className="relative h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -405,7 +415,7 @@ export const RelatoriosView: React.FC<Props> = ({
                               ? 'bg-amber-500'
                               : 'bg-red-500'
                           }`}
-                          style={{ width: `${Math.min(100, m.oee)}%` }}
+                          style={{ width: `${semProducao ? 0 : Math.min(100, m.oee)}%` }}
                         />
                         <div
                           className="absolute top-0 bottom-0 w-0.5 bg-slate-900 dark:bg-white/80"
@@ -427,12 +437,7 @@ export const RelatoriosView: React.FC<Props> = ({
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
                   <span className="text-slate-500 block">OEE Médio</span>
                   <strong className="text-xl font-extrabold font-mono tabular-nums text-slate-900 dark:text-white">
-                    {oeeItems.length > 0
-                      ? Math.round(
-                          oeeItems.reduce((a, b) => a + b.oee, 0) / oeeItems.length
-                        )
-                      : 0}
-                    %
+                    {oeeMedio === null ? '—' : `${oeeMedio}%`}
                   </strong>
                 </div>
                 <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/60">
@@ -482,14 +487,18 @@ export const RelatoriosView: React.FC<Props> = ({
                       {m.nomeMaquina}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.disponibilidade}%</td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.performance}%</td>
-                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.qualidade}%</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.temProducao === false ? '—' : `${m.performance}%`}</td>
+                    <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.temProducao === false ? '—' : `${m.qualidade}%`}</td>
                     <td
                       className={`py-2.5 px-3 text-right font-mono tabular-nums font-bold ${
-                        m.oee >= m.metaOee ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600'
+                        m.temProducao === false
+                          ? 'text-slate-400'
+                          : m.oee >= m.metaOee
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600'
                       }`}
                     >
-                      {m.oee}%
+                      {m.temProducao === false ? '—' : `${m.oee}%`}
                     </td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums">{m.pecasBoas}</td>
                     <td className="py-2.5 px-3 text-right font-mono tabular-nums text-red-600">

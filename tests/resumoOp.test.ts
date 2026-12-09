@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ApontamentoMES, OrdemProducao } from '../src/types.ts';
-import { avisosConclusaoOp, resumoExecucaoOp } from '../src/domain/mes.ts';
+import { avisosConclusaoOp, descontarRefugoEtapasSeguintes, resumoExecucaoOp } from '../src/domain/mes.ts';
 
 test('resumo da OP filha conta peças prontas só na última etapa e ignora rejeitados', () => {
   const op = {
@@ -51,4 +51,30 @@ test('concluir OP avisa quando falta produção, filhas ou há apontamento abert
   assert.match(avisos[1], /0001\.001/);
   const pronto = { numOp: '0001', numeroEtapa: 10, qtdBoas: 10, refugo: 0, status: 'Concluido', validacaoStatus: 'Aprovado' } as unknown as ApontamentoMES;
   assert.deepEqual(avisosConclusaoOp(pai, [pai], [pronto]), []);
+});
+
+test('refugo de uma etapa sai do saldo das etapas seguintes', () => {
+  const etapas = [
+    { numeroEtapa: 10, saldoResidual: 0, statusExecucao: 'Concluída' },
+    { numeroEtapa: 20, saldoResidual: 10, statusExecucao: 'Pendente' },
+    { numeroEtapa: 30, saldoResidual: 2, statusExecucao: 'Pendente' },
+  ];
+  const r = descontarRefugoEtapasSeguintes(etapas, 10, 2);
+  assert.deepEqual(r.map((e) => e.saldoResidual), [0, 8, 0]);
+  assert.equal(r[2].statusExecucao, 'Concluída');
+  assert.equal(descontarRefugoEtapasSeguintes(etapas, 10, 0), etapas);
+});
+
+test('ritmo do dashboard conta só peças prontas (última etapa), no dia local', async () => {
+  const { calcularRitmoProducaoDiaria, apontamentosDePecasProntas } = await import('../src/domain/indicadores.ts');
+  const op = { id: '0001.001', etapas: [{ numeroEtapa: 10 }, { numeroEtapa: 20 }] } as unknown as OrdemProducao;
+  const agora = new Date(2026, 11, 9, 15, 0, 0).getTime();
+  const fim = new Date(2026, 11, 9, 14, 0, 0).toISOString();
+  const ap = (numeroEtapa: number, qtdBoas: number) =>
+    ({ numOp: '0001.001', numeroEtapa, qtdBoas, refugo: 0, status: 'Concluido', validacaoStatus: 'Aprovado', dataHoraInicio: fim, dataHoraFim: fim }) as unknown as ApontamentoMES;
+  const aps = [ap(10, 8), ap(20, 8)];
+  assert.equal(apontamentosDePecasProntas(aps, [op]).length, 1);
+  const ritmo = calcularRitmoProducaoDiaria({ apontamentos: aps, ordens: [op], dias: 7, agoraMs: agora });
+  assert.equal(ritmo[6].pecasBoas, 8);
+  assert.equal(ritmo[6].isToday, true);
 });

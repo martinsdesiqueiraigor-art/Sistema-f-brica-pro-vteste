@@ -1201,6 +1201,12 @@ export const createApiRouter = (): Router => {
         novoStatusEt,
         etRow.id
       );
+      // Refugo desta etapa nunca chega às etapas seguintes.
+      if (refugo > 0) {
+        db.prepare(
+          "UPDATE op_etapas SET saldo_residual = MAX(0, saldo_residual - ?), status_execucao = CASE WHEN saldo_residual - ? <= 0 THEN 'Concluída' ELSE status_execucao END WHERE op_id = ? AND numero_etapa > ?"
+        ).run(refugo, refugo, op.id, etRow.numero_etapa);
+      }
     }
 
     const etapasPos = db
@@ -2008,6 +2014,7 @@ export const createApiRouter = (): Router => {
             .all(opId) as Array<{ id: number; numero_etapa: number; descricao_etapa: string }>;
 
           let temSaldo = false;
+          let refugoAnterior = 0;
           for (const et of etapas) {
             const procRow = db
               .prepare(
@@ -2015,7 +2022,13 @@ export const createApiRouter = (): Router => {
               )
               .get(opId, et.numero_etapa) as { total: number };
             const proc = Number(procRow.total || 0);
-            const novoSaldo = Math.max(0, quantidade - proc);
+            const novoSaldo = Math.max(0, quantidade - refugoAnterior - proc);
+            const refRow = db
+              .prepare(
+                "SELECT COALESCE(SUM(COALESCE(refugo,0)), 0) AS total FROM apontamentos_mes WHERE op_id = ? AND numero_etapa = ? AND status = 'Concluido' AND validacao_status != 'Rejeitado'"
+              )
+              .get(opId, et.numero_etapa) as { total: number };
+            refugoAnterior += Number(refRow.total || 0);
             if (novoSaldo > 0) temSaldo = true;
             const ativoRow = db
               .prepare(

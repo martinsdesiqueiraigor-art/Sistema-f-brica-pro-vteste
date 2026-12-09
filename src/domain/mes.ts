@@ -686,7 +686,18 @@ export const recalcularOpAoEditarLote = ({
         )
         .reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
 
-      const novoSaldo = Math.max(0, novaQuantidade - pecasProcessadas);
+      // Refugo das etapas anteriores nunca chega nesta etapa.
+      const refugoAnterior = apontamentos
+        .filter(
+          (a) =>
+            a.numOp === ordem.id &&
+            a.numeroEtapa < et.numeroEtapa &&
+            a.status === 'Concluido' &&
+            a.validacaoStatus !== 'Rejeitado'
+        )
+        .reduce((acc, a) => acc + (a.refugo || 0), 0);
+
+      const novoSaldo = Math.max(0, novaQuantidade - refugoAnterior - pecasProcessadas);
 
       let novoStatusExecucao: 'Pendente' | 'Em Execução' | 'Concluída' = et.statusExecucao;
       if (novoSaldo === 0) {
@@ -893,4 +904,23 @@ export const avisosConclusaoOp = (
     avisos.push(`${abertos} apontamento(s) ainda em andamento no terminal.`);
   }
   return avisos;
+};
+
+/**
+ * Peças refugadas numa etapa nunca chegam às etapas seguintes: tira o refugo
+ * do saldo de todas as etapas depois de `numeroEtapa`.
+ */
+export const descontarRefugoEtapasSeguintes = <
+  T extends { numeroEtapa: number; saldoResidual: number; statusExecucao: string }
+>(
+  etapas: T[],
+  numeroEtapa: number,
+  refugo: number
+): T[] => {
+  if (!refugo || refugo <= 0) return etapas;
+  return etapas.map((e) => {
+    if (e.numeroEtapa <= numeroEtapa) return e;
+    const saldo = Math.max(0, e.saldoResidual - refugo);
+    return { ...e, saldoResidual: saldo, statusExecucao: saldo === 0 ? 'Concluída' : e.statusExecucao };
+  });
 };

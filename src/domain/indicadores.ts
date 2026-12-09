@@ -10,6 +10,7 @@ import {
   RelatorioParetoParadaItem,
   RelatorioProdutividadeOperadorItem,
 } from '../types';
+import { dataLocalIso } from './mes';
 
 export type EstadoAndonMaquina = 'produzindo' | 'disponivel' | 'manutencao' | 'parada';
 
@@ -170,29 +171,53 @@ export const avaliarStatusAndonCentros = ({
 
 const DIAS_SEMANA_PT = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
 
+/**
+ * Apontamentos que representam peças prontas: os da última etapa da OP.
+ * Peças boas de etapas intermediárias ainda vão passar por outras etapas e
+ * contariam a mesma peça várias vezes. OP sem roteiro conta tudo.
+ */
+export const apontamentosDePecasProntas = (
+  apontamentos: ApontamentoMES[],
+  ordens: OrdemProducao[]
+): ApontamentoMES[] => {
+  const ultimaEtapa = new Map<string, number>();
+  ordens.forEach((o) => {
+    const ets = o.etapas || [];
+    if (ets.length > 0) ultimaEtapa.set(o.id, ets[ets.length - 1].numeroEtapa);
+  });
+  return apontamentos.filter((a) => {
+    const ultima = ultimaEtapa.get(a.numOp);
+    return ultima === undefined || a.numeroEtapa === ultima;
+  });
+};
+
 export const calcularRitmoProducaoDiaria = ({
   apontamentos,
+  ordens,
   dias = 7,
   agoraMs = Date.now(),
 }: {
   apontamentos: ApontamentoMES[];
+  /** Com as OPs, conta só peças prontas (última etapa de cada OP). */
+  ordens?: OrdemProducao[];
   dias?: number;
   agoraMs?: number;
 }): RitmoDiarioItem[] => {
   const resultado: RitmoDiarioItem[] = [];
   const baseDate = new Date(agoraMs);
   baseDate.setHours(0, 0, 0, 0);
+  const base = ordens ? apontamentosDePecasProntas(apontamentos, ordens) : apontamentos;
 
   for (let offset = dias - 1; offset >= 0; offset--) {
     const d = new Date(baseDate.getTime() - offset * 86400000);
-    const dataIso = d.toISOString().split('T')[0];
+    const dataIso = dataLocalIso(d);
     const isToday = offset === 0;
     const label = isToday ? 'Hoje' : DIAS_SEMANA_PT[d.getDay()];
 
-    const doDia = apontamentos.filter((a) => {
+    const doDia = base.filter((a) => {
       if (a.status !== 'Concluido' || a.validacaoStatus === 'Rejeitado') return false;
-      const refIso = (a.dataHoraFim || a.dataHoraInicio || '').slice(0, 10);
-      return refIso === dataIso;
+      const ms = Date.parse(a.dataHoraFim || a.dataHoraInicio || '');
+      return !Number.isNaN(ms) && dataLocalIso(new Date(ms)) === dataIso;
     });
 
     const pecasBoas = doDia.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
@@ -319,6 +344,7 @@ export const calcularOeePorMaquina = ({
       minutosTrabalhados,
       minutosParados,
       metaOee: metaOeePadrao,
+      temProducao: aps.length > 0,
     };
   });
 };

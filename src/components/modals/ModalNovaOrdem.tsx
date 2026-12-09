@@ -41,18 +41,10 @@ interface Props {
     modoLiberacaoMontagem?: ModoLiberacaoMontagem;
   }) => void;
   onAbrirCadastroProduto: () => void;
+  /** Nomes dos operadores cadastrados (Configurações) */
+  operadores?: string[];
 }
 
-const OPERADORES_DISPONIVEIS = [
-  'Carlos Silva',
-  'Mariana Costa',
-  'José Santos',
-  'Roberto Almeida',
-  'Alexandre Souza',
-  'Fernando Lima',
-  'Beatriz Ramos',
-  'Ana Paula',
-];
 
 export const ModalNovaOrdem: React.FC<Props> = ({
   isOpen,
@@ -63,6 +55,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
   materiais = [],
   onSalvar,
   onAbrirCadastroProduto,
+  operadores = [],
 }) => {
   const [produtoSelecionado, setProdutoSelecionado] = useState('');
   const [quantidade, setQuantidade] = useState(1);
@@ -71,7 +64,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
     new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]
   );
   const [status, setStatus] = useState<StatusOrdem>('producao');
-  const [operador, setOperador] = useState('Carlos Silva');
+  const [operador, setOperador] = useState(operadores[0] || '');
   const [prioridade, setPrioridade] = useState<PrioridadeOrdem>('media');
   const [observacoes, setObservacoes] = useState('');
   const [modoLiberacao, setModoLiberacao] = useState<ModoLiberacaoMontagem>('jogo_completo');
@@ -98,6 +91,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
       setDataInicio(new Date().toISOString().split('T')[0]);
       setPrevisaoEntrega(new Date(Date.now() + 86400000 * 7).toISOString().split('T')[0]);
       setStatus('producao');
+      setOperador(operadores[0] || '');
       setPrioridade('media');
       setObservacoes('');
       setModoLiberacao('jogo_completo');
@@ -313,7 +307,7 @@ export const ModalNovaOrdem: React.FC<Props> = ({
                 onChange={(e) => setOperador(e.target.value)}
                 className="w-full px-3.5 py-2 bg-slate-50 dark:bg-slate-800/80 border border-slate-300 dark:border-slate-700 rounded-lg text-sm text-slate-800 dark:text-slate-100 focus:ring-2 focus:ring-amber-500 focus:border-amber-500 outline-hidden font-medium"
               >
-                {OPERADORES_DISPONIVEIS.map((op) => (
+                {(operador && !operadores.includes(operador) ? [operador, ...operadores] : operadores).map((op) => (
                   <option key={op} value={op}>
                     {op}
                   </option>

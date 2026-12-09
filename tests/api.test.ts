@@ -214,6 +214,10 @@ describe('chão de fábrica (apontamento)', () => {
     const ap = r.body.data.apontamentos.find((a: any) => a.id === apontamentoId);
     assert.equal(ap.status, 'Concluido');
     assert.equal(ap.qtdBoas, 9);
+    // o refugo da etapa 10 sai do saldo das etapas seguintes (10 - 1 = 9)
+    const pistao = r.body.data.ordens.find((o: any) => o.id === '0001.003');
+    assert.equal(pistao.etapas[0].saldoResidual, 0);
+    assert.equal(pistao.etapas[1].saldoResidual, 9);
     // máquina liberada
     const livre = await iniciar('0001.004', 10, 'SR-01');
     assert.equal(livre.status, 200, JSON.stringify(livre.body));
