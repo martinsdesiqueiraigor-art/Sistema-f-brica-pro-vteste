@@ -18,7 +18,8 @@ export const QualidadeView: React.FC<Props> = ({
   const aprovados = inspecoes.filter((i) => i.resultado === 'aprovado').length;
   const reprovados = inspecoes.filter((i) => i.resultado === 'reprovado').length;
   const pendentes = inspecoes.filter((i) => i.resultado === 'pendente').length;
-  const taxaAprovacao = inspecoes.length > 0 ? Math.round((aprovados / inspecoes.length) * 100) : 0;
+  const inspecionados = aprovados + reprovados;
+  const taxaAprovacao = inspecionados > 0 ? Math.round((aprovados / inspecionados) * 100) : null;
 
   return (
     <div className="space-y-4">
@@ -58,7 +59,7 @@ export const QualidadeView: React.FC<Props> = ({
         </div>
         <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
           <span className="text-xs text-slate-400 font-semibold block">Taxa de Conformidade</span>
-          <div className="text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-1">{taxaAprovacao}%</div>
+          <div className="text-2xl font-extrabold text-slate-800 dark:text-slate-100 mt-1">{taxaAprovacao === null ? '—' : `${taxaAprovacao}%`}</div>
         </div>
       </div>
 

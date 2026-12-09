@@ -286,6 +286,8 @@ export interface RelatorioOeeMaquinaItem {
   minutosTrabalhados: number;
   minutosParados: number;
   metaOee: number;
+  /** false = máquina sem apontamento concluído no período (OEE não medido) */
+  temProducao?: boolean;
 }
 
 export interface RelatorioParetoParadaItem {

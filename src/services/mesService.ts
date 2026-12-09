@@ -4,6 +4,7 @@ import {
   calcularDuracaoMinutos,
   exigeComentarioRetomada,
   fmtNum,
+  descontarRefugoEtapasSeguintes,
   getLiberacaoMontagemStatus,
   getLimiteMaximoApontamento,
   round3,
@@ -210,6 +211,7 @@ export const mesService = {
           }
           return e;
         });
+        etapasAtualizadas = descontarRefugoEtapasSeguintes(etapasAtualizadas, ap.numeroEtapa, refugo);
       }
 
       const totalEtapas = etapasAtualizadas.length;
@@ -672,16 +674,20 @@ export const mesService = {
       totalAgora > 0
         ? state.ordens.map((o) => {
             if (o.id !== ap.numOp) return o;
-            const etapasAtualizadas = (o.etapas || []).map((e) => {
-              if (e.numeroEtapa !== ap.numeroEtapa) return e;
-              const novoSaldo = Math.max(0, e.saldoResidual - totalAgora);
-              return {
-                ...e,
-                saldoResidual: novoSaldo,
-                statusExecucao:
-                  novoSaldo === 0 ? ('Concluída' as const) : ('Em Execução' as const),
-              };
-            });
+            const etapasAtualizadas = descontarRefugoEtapasSeguintes(
+              (o.etapas || []).map((e) => {
+                if (e.numeroEtapa !== ap.numeroEtapa) return e;
+                const novoSaldo = Math.max(0, e.saldoResidual - totalAgora);
+                return {
+                  ...e,
+                  saldoResidual: novoSaldo,
+                  statusExecucao:
+                    novoSaldo === 0 ? ('Concluída' as const) : ('Em Execução' as const),
+                };
+              }),
+              ap.numeroEtapa,
+              refugo
+            );
             const totalEt = etapasAtualizadas.length;
             const concluidas = etapasAtualizadas.filter(
               (e) => e.statusExecucao === 'Concluída'

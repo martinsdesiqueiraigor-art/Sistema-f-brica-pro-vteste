@@ -893,7 +893,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
             <div className="text-2xl font-bold font-mono tabular-nums text-slate-800 dark:text-slate-100">
               {totalProduzidoHoje + totalRefugoHoje > 0
                 ? `${Math.round((totalProduzidoHoje / (totalProduzidoHoje + totalRefugoHoje)) * 100)}%`
-                : '100%'}
+                : '—'}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400 font-medium">Qualidade do Turno</div>
           </div>

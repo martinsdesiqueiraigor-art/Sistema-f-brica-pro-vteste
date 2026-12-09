@@ -660,6 +660,7 @@ export default function App() {
         boms={store.boms}
         materiais={store.materiais}
         onSalvar={store.handleSalvarOrdem}
+        operadores={store.operadores.filter((o) => o.ativo !== false).map((o) => o.nome)}
         onAbrirCadastroProduto={() => {
           setProdutoParaEditar(null);
           setModalNovoProdutoOpen(true);
