@@ -60,18 +60,11 @@ export const ConsultaOPView: React.FC<Props> = ({
   );
   const apontamentosValidos = apontamentosOP.filter((a) => a.validacaoStatus !== 'Rejeitado');
 
-  const etapasOP = opAtual?.etapas || [];
-  const ultimaEtapaNum = etapasOP.length > 0 ? etapasOP[etapasOP.length - 1].numeroEtapa : null;
-  const apontamentosFinalOP = apontamentosValidos.filter((a) =>
-    ultimaEtapaNum !== null ? a.numeroEtapa === ultimaEtapaNum : true
-  );
-
-  const totalProduzido = apontamentosFinalOP.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
-  const totalRefugo = apontamentosValidos.reduce((acc, a) => acc + (a.refugo || 0), 0);
-  const taxaAproveitamento =
-    totalProduzido + totalRefugo > 0
-      ? Math.round((totalProduzido / (totalProduzido + totalRefugo)) * 100)
-      : 100;
+  const resumoPecas = opAtual ? resumoExecucaoOp(opAtual, apontamentos) : null;
+  const totalProduzido = resumoPecas?.pecasBoas ?? 0;
+  const totalRefugo = resumoPecas?.refugo ?? 0;
+  const pecasEmProcesso = resumoPecas?.emProcesso ?? 0;
+  const taxaAproveitamento = resumoPecas?.rendimento ?? null;
 
   const exportarCSVOP = () => {
     if (!opAtual || apontamentosOP.length === 0) {
@@ -258,9 +251,12 @@ export const ConsultaOPView: React.FC<Props> = ({
               </div>
 
               <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
-                <span className="text-[11px] text-slate-400 font-semibold uppercase">Peças Apontadas</span>
+                <span className="text-[11px] text-slate-400 font-semibold uppercase">Peças Prontas</span>
                 <p className="text-lg font-bold text-emerald-600 dark:text-emerald-400 mt-0.5">
                   {totalProduzido} un
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  {pecasEmProcesso > 0 ? `+ ${pecasEmProcesso} em processo` : 'saíram da última etapa'}
                 </p>
               </div>
 
@@ -274,7 +270,7 @@ export const ConsultaOPView: React.FC<Props> = ({
               <div className="p-3 bg-slate-50 dark:bg-slate-800/50 rounded-xl border border-slate-100 dark:border-slate-800">
                 <span className="text-[11px] text-slate-400 font-semibold uppercase">Rendimento / Yield</span>
                 <p className="text-lg font-bold text-blue-600 dark:text-blue-400 mt-0.5">
-                  {taxaAproveitamento}%
+                  {taxaAproveitamento === null ? '—' : `${taxaAproveitamento}%`}
                 </p>
               </div>
             </div>

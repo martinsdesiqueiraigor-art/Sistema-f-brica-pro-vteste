@@ -818,6 +818,12 @@ export interface ResumoExecucaoOp {
   /** Peças boas na última etapa (peças prontas) */
   pecasBoas: number;
   refugo: number;
+  /** Peças que entraram na 1ª etapa (boas + refugo) */
+  pecasIniciadas: number;
+  /** Peças boas que ainda estão passando pelas etapas seguintes */
+  emProcesso: number;
+  /** % de peças iniciadas que não viraram refugo; null sem apontamento */
+  rendimento: number | null;
   etapasConcluidas: number;
   totalEtapas: number;
   /** Etapa em execução ou próxima pendente; null se tudo concluído/sem roteiro */
@@ -835,14 +841,56 @@ export const resumoExecucaoOp = (op: OrdemProducao, apontamentos: ApontamentoMES
     .filter((a) => (ultima !== null ? a.numeroEtapa === ultima : true))
     .reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
   const refugo = validos.reduce((acc, a) => acc + (a.refugo || 0), 0);
+  const primeira = etapas.length > 0 ? etapas[0].numeroEtapa : null;
+  const daPrimeira = validos.filter((a) => (primeira !== null ? a.numeroEtapa === primeira : true));
+  const pecasIniciadas = daPrimeira.reduce((acc, a) => acc + (a.qtdBoas || 0) + (a.refugo || 0), 0);
+  const boasPrimeira = daPrimeira.reduce((acc, a) => acc + (a.qtdBoas || 0), 0);
+  const refugoDepois = validos
+    .filter((a) => primeira !== null && a.numeroEtapa !== primeira)
+    .reduce((acc, a) => acc + (a.refugo || 0), 0);
+  const emProcesso = Math.max(0, boasPrimeira - refugoDepois - pecasBoas);
+  const rendimento =
+    pecasIniciadas > 0 ? Math.round(((pecasIniciadas - refugo) / pecasIniciadas) * 100) : null;
   const atual =
     etapas.find((e) => e.statusExecucao === 'Em Execução') ||
     etapas.find((e) => e.statusExecucao === 'Pendente');
   return {
     pecasBoas,
     refugo,
+    pecasIniciadas,
+    emProcesso,
+    rendimento,
     etapasConcluidas: etapas.filter((e) => e.statusExecucao === 'Concluída').length,
     totalEtapas: etapas.length,
     etapaAtual: atual ? `Et.${atual.numeroEtapa} ${atual.descricaoEtapa}` : null,
   };
+};
+
+/**
+ * Avisos mostrados antes de concluir uma OP manualmente (botão "Concluir").
+ * Lista vazia = OP produzida por completo pelos apontamentos.
+ */
+export const avisosConclusaoOp = (
+  op: OrdemProducao,
+  ordens: OrdemProducao[],
+  apontamentos: ApontamentoMES[]
+): string[] => {
+  const avisos: string[] = [];
+  const resumo = resumoExecucaoOp(op, apontamentos);
+  if (resumo.pecasBoas === 0) {
+    avisos.push('Nenhuma peça foi apontada na última etapa desta OP.');
+  } else if (resumo.pecasBoas < op.quantidade) {
+    avisos.push(`Só ${resumo.pecasBoas} de ${op.quantidade} peças saíram da última etapa.`);
+  }
+  const filhasAbertas = ordens.filter((o) => o.opPaiId === op.id && o.status !== 'concluido');
+  if (filhasAbertas.length > 0) {
+    avisos.push(
+      `${filhasAbertas.length} OP(s) filha(s) ainda não concluída(s): ${filhasAbertas.map((o) => o.id).join(', ')}.`
+    );
+  }
+  const abertos = apontamentos.filter((a) => a.numOp === op.id && a.status === 'Ativo').length;
+  if (abertos > 0) {
+    avisos.push(`${abertos} apontamento(s) ainda em andamento no terminal.`);
+  }
+  return avisos;
 };

@@ -29,6 +29,7 @@ import {
   StatusOrdem,
   UsuarioApp,
 } from '../types';
+import { avisosConclusaoOp } from '../domain';
 
 export interface NotificacaoItem {
   id: number;
@@ -478,11 +479,28 @@ export const useFabricaStore = () => {
   );
 
   const handleFinalizarOrdem = useCallback(
-    (id: string) =>
-      runMutation((state) =>
-        pcpService.finalizarOrdem(state, { id, usuarioNome: usuario.name })
-      ),
-    [runMutation, usuario.name]
+    (id: string) => {
+      const { ordens, apontamentos } = dbRef.current;
+      const op = ordens.find((o) => o.id === id);
+      if (!op) return;
+      const avisos = avisosConclusaoOp(op, ordens, apontamentos);
+      const mensagem =
+        avisos.length === 0
+          ? `Concluir a OP ${id} (${op.produto})? Todas as etapas ficam como concluídas.`
+          : `Atenção, a OP ${id} ainda não terminou no chão de fábrica:\n• ${avisos.join('\n• ')}\n\nSe concluir agora, todas as etapas ficam como concluídas mesmo assim.`;
+      solicitarConfirmacao({
+        titulo: 'Concluir Ordem de Produção',
+        mensagem,
+        textoConfirmar: avisos.length === 0 ? 'Concluir OP' : 'Concluir mesmo assim',
+        perigoso: avisos.length > 0,
+        onConfirm: async () => {
+          await runMutation((state) =>
+            pcpService.finalizarOrdem(state, { id, usuarioNome: usuario.name })
+          );
+        },
+      });
+    },
+    [runMutation, solicitarConfirmacao, usuario.name]
   );
 
   const handleExcluirOrdem = useCallback(
@@ -935,6 +953,7 @@ export const useFabricaStore = () => {
     notificacoes,
     addNotificacao,
     confirmacao,
+    solicitarConfirmacao,
     cancelarConfirmacao,
     executarConfirmacao,
     recarregarDados,
