@@ -392,7 +392,39 @@ export const ConsultaOPView: React.FC<Props> = ({
                 </span>
               </div>
 
-              <div className="overflow-x-auto">
+              <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {opAtual.reservasMaterial.map((res, i) => (
+                  <div key={i} className="py-3 space-y-1.5">
+                    <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">{res.materialNome}</div>
+                    {res.detalheCalculo && (
+                      <div className="text-[11px] text-amber-700 dark:text-amber-400 font-mono">{res.detalheCalculo}</div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-500">
+                        Necessário{' '}
+                        <strong className="font-mono text-slate-700 dark:text-slate-300">
+                          {(Math.round(res.quantidadeNecessaria * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </strong>
+                        {' · '}Reservado{' '}
+                        <strong className="font-mono text-emerald-600 dark:text-emerald-400">
+                          {(Math.round(res.quantidadeReservada * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </strong>
+                      </span>
+                      {res.atendido ? (
+                        <span className="shrink-0 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+                          Atendido
+                        </span>
+                      ) : (
+                        <span className="shrink-0 px-2 py-0.5 rounded text-[10px] font-bold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">
+                          Faltam {(Math.round(res.faltante * 1000) / 1000).toLocaleString('pt-BR', { maximumFractionDigits: 3 })} {res.unidade}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase text-[10px]">
@@ -446,7 +478,43 @@ export const ConsultaOPView: React.FC<Props> = ({
             </h3>
 
             {opAtual.etapas && opAtual.etapas.length > 0 ? (
-              <div className="overflow-x-auto">
+              <>
+              <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {opAtual.etapas.map((et) => (
+                  <div key={et.id} className="py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        Etapa {et.numeroEtapa} · <span className="font-mono">{et.codigoMaquinaPadrao}</span>
+                      </span>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                          et.statusExecucao === 'Concluída'
+                            ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                            : et.statusExecucao === 'Em Execução'
+                            ? 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                            : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                        }`}
+                      >
+                        {et.statusExecucao}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">{et.descricaoEtapa}</div>
+                    <div className="text-xs text-slate-500">
+                      Ciclo {et.tempoCicloMinutos} min · Saldo{' '}
+                      <strong
+                        className={
+                          et.saldoResidual === 0
+                            ? 'text-emerald-600 dark:text-emerald-400'
+                            : 'text-amber-600 dark:text-amber-400'
+                        }
+                      >
+                        {et.saldoResidual} un
+                      </strong>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase text-[10px]">
@@ -498,6 +566,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             ) : (
               <p className="text-xs text-slate-400 py-4">Nenhuma etapa individual cadastrada nesta OP.</p>
             )}
@@ -528,7 +597,45 @@ export const ConsultaOPView: React.FC<Props> = ({
                 Nenhum apontamento finalizado registrado para esta OP até o momento.
               </p>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+              <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                {apontamentosOP.map((a) => (
+                  <div key={a.id} className="py-3 space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="font-mono text-slate-500">
+                        {new Date(a.dataHoraInicio).toLocaleDateString('pt-BR')}{' '}
+                        {new Date(a.dataHoraInicio).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                      </span>
+                      <span
+                        className={`font-semibold ${
+                          a.validacaoStatus === 'Pendente'
+                            ? 'text-amber-600 dark:text-amber-400'
+                            : a.validacaoStatus === 'Rejeitado'
+                            ? 'text-red-600 dark:text-red-400'
+                            : 'text-emerald-600 dark:text-emerald-400'
+                        }`}
+                      >
+                        {a.validacaoStatus === 'Pendente' ? 'Pendente' : a.validacaoStatus === 'Rejeitado' ? 'Rejeitado' : 'Aprovado'}
+                      </span>
+                    </div>
+                    <div className="text-sm font-semibold text-slate-800 dark:text-slate-100">
+                      Etapa {a.numeroEtapa} - {a.descricaoEtapa}
+                    </div>
+                    <div className="text-xs text-slate-500">
+                      {a.operadorNome} #{a.operadorMatricula} · <span className="font-mono">{a.codigoMaquina}</span>
+                    </div>
+                    <div className="text-xs">
+                      <strong className="text-emerald-600 dark:text-emerald-400">{a.qtdBoas} boas</strong>
+                      {' · '}
+                      <strong className="text-red-600">{a.refugo || 0} refugo</strong>
+                      {(a.justificativaSupervisor || a.motivoRefugo) && (
+                        <span className="text-slate-400 italic"> · {a.justificativaSupervisor || a.motivoRefugo}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-xs text-left">
                   <thead>
                     <tr className="border-b border-slate-200 dark:border-slate-800 text-slate-400 uppercase text-[10px]">
@@ -577,6 +684,7 @@ export const ConsultaOPView: React.FC<Props> = ({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </div>
         </>

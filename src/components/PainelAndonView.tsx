@@ -26,6 +26,7 @@ import {
 import {
   avaliarStatusAndonCentros,
   calcularCapacidadePecasDia,
+  cicloProximaEtapaDaMaquina,
   formatarDuracaoHMS,
   parseScanCode,
 } from '../domain';
@@ -668,11 +669,16 @@ export const PainelAndonView: React.FC<Props> = ({
                                     (e) => e.numeroEtapa === apontamentoAtivo.numeroEtapa
                                   )
                                 : undefined;
-                            const metaDia = etapaAtiva
+                            // Mesma conta de Postos & Máquinas: horas/dia × eficiência ÷ ciclo.
+                            // Livre: usa a próxima etapa que espera nesta máquina.
+                            const cicloMeta = etapaAtiva
+                              ? etapaAtiva.tempoCicloMinutos
+                              : cicloProximaEtapaDaMaquina(centro.codigo, ordens);
+                            const metaDia = cicloMeta
                               ? calcularCapacidadePecasDia(
                                   centro.capacidadeHorasDia ?? 8,
                                   centro.eficiencia,
-                                  etapaAtiva.tempoCicloMinutos
+                                  cicloMeta
                                 )
                               : centro.capacidade;
                             return metaDia > 0

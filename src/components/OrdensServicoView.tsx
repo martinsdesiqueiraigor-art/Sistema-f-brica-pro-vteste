@@ -87,8 +87,59 @@ export const OrdensServicoView: React.FC<Props> = ({
         />
       </div>
 
-      {/* Tabela de OS */}
-      <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-x-auto">
+      {/* Celular: cartões (a tabela cortava valor, status e ações) */}
+      <div className="sm:hidden space-y-3">
+        {filtradas.length === 0 ? (
+          <div className="p-6 text-center text-xs text-slate-400 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
+            Nenhuma ordem de serviço cadastrada.
+          </div>
+        ) : (
+          filtradas.map((os) => (
+            <div
+              key={os.id}
+              className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-500 text-sm">{os.id}</span>
+                {getStatusBadge(os.status)}
+              </div>
+              <div className="text-sm font-semibold text-slate-800 dark:text-slate-200">{os.cliente}</div>
+              <div className="text-xs text-slate-600 dark:text-slate-300">
+                {os.produto} · <span className="font-mono">{os.quantidade} un</span>
+              </div>
+              <div className="flex items-center justify-between gap-2 pt-1">
+                <div className="text-xs text-slate-500">
+                  {os.data} ·{' '}
+                  <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    R$ {os.valor.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => onEditarOS(os)}
+                    title="Editar OS"
+                    className="p-2.5 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <Edit3 className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onExcluirOS(os.id)}
+                    title="Excluir OS"
+                    className="p-2.5 rounded-md text-slate-400 hover:text-red-600 hover:bg-slate-100 dark:hover:bg-slate-800"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Tabela de OS (tablet / computador) */}
+      <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-x-auto">
         <table className="w-full text-left text-xs border-collapse">
           <thead>
             <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-600 dark:text-slate-300 font-bold border-b border-slate-200 dark:border-slate-800">
