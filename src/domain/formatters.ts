@@ -1,4 +1,4 @@
-import type { MaterialEstoque } from '../types';
+import type { MaterialEstoque, StatusOrdem } from '../types';
 
 export const round3 = (n: number): number => Math.round(n * 1000) / 1000;
 
@@ -34,3 +34,15 @@ export const formatarDuracaoHMS = (inicioIso: string, agoraMs: number = Date.now
   const segundos = diffSeg % 60;
   return `${String(horas).padStart(2, '0')}:${String(minutos).padStart(2, '0')}:${String(segundos).padStart(2, '0')}`;
 };
+
+const ROTULO_STATUS_ORDEM: Record<StatusOrdem, string> = {
+  planejado: 'Planejado',
+  producao: 'Em produção',
+  teste: 'Em teste',
+  concluido: 'Concluído',
+  pendente: 'Pendente',
+};
+
+/** Texto do status da OP para a tela (o código interno não tem acento). */
+export const rotuloStatusOrdem = (status: StatusOrdem | string): string =>
+  ROTULO_STATUS_ORDEM[status as StatusOrdem] ?? String(status);

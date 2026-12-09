@@ -57,7 +57,7 @@ export const ProducaoView: React.FC<Props> = ({
       case 'planejado':
         return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">Planejado</span>;
       case 'pendente':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">⏳ Pendente</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">Pendente</span>;
     }
   };
 

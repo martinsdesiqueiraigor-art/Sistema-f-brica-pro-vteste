@@ -972,7 +972,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   className="w-full text-xs font-medium p-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-100 outline-none focus:border-amber-500"
                   required
                 >
-                  <option value="">-- Selecione uma OP em andamento --</option>
+                  <option value="">-- Selecione uma OP --</option>
                   {opsDisponiveis.map((op) => (
                     <option key={op.id} value={op.id}>
                       {op.id} - {op.produto} (Meta: {op.quantidade} un | {op.progresso}%)
@@ -1197,7 +1197,7 @@ export const TerminalOperadorView: React.FC<Props> = ({
               >
                 <Clock className="w-10 h-10 mx-auto text-slate-300 dark:text-slate-700 mb-2" />
                 <p className="text-xs font-medium">Nenhuma atividade ativa no momento para este operador.</p>
-                <p className="text-[11px] text-slate-500 mt-1">Selecione uma OP ao lado e clique em Iniciar Produção.</p>
+                <p className="text-[11px] text-slate-500 mt-1">Escolha a OP em "Iniciar Produção" e toque em Iniciar Cronômetro.</p>
               </motion.div>
             ) : (
               <div className="space-y-3">

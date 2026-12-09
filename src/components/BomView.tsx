@@ -35,7 +35,7 @@ export const BomView: React.FC<Props> = ({
           className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 self-start sm:self-auto"
         >
           <Plus className="w-4 h-4" />
-          <span>+ Nova BoM</span>
+          <span>Nova BoM</span>
         </button>
       </div>
 
@@ -96,7 +96,7 @@ export const BomView: React.FC<Props> = ({
                     {coberturaEstoque.maxUnidades > 0 ? (
                       <span className="font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 text-[11px]">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Cobre até {coberturaEstoque.maxUnidades} lotes/un</span>
+                        <span>Dá para {coberturaEstoque.maxUnidades} {coberturaEstoque.maxUnidades === 1 ? 'unidade' : 'unidades'}</span>
                       </span>
                     ) : (
                       <span className="font-bold text-red-600 dark:text-red-400 flex items-center gap-1 text-[11px]">

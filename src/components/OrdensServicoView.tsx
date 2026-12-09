@@ -36,7 +36,7 @@ export const OrdensServicoView: React.FC<Props> = ({
       case 'planejado':
         return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300">Planejado</span>;
       case 'pendente':
-        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">⏳ Pendente</span>;
+        return <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300">Pendente</span>;
     }
   };
 
@@ -70,7 +70,7 @@ export const OrdensServicoView: React.FC<Props> = ({
             className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5"
           >
             <Plus className="w-4 h-4" />
-            <span>+ Nova OS</span>
+            <span>Nova OS</span>
           </button>
         </div>
       </div>

@@ -136,7 +136,7 @@ export const ProdutosView: React.FC<Props> = ({
           className="px-4 py-2 bg-slate-800 dark:bg-amber-600 text-white rounded-lg text-xs font-bold shadow-md hover:shadow-lg transition-all flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
         >
           <Plus className="w-4 h-4" />
-          <span>+ Novo Produto</span>
+          <span>Novo Produto</span>
         </button>
       </div>
 

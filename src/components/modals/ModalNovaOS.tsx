@@ -217,7 +217,7 @@ export const ModalNovaOS: React.FC<Props> = ({
               <option value="planejado">Planejado</option>
               <option value="producao">Em Produção</option>
               <option value="teste">Teste e Inspeção</option>
-              <option value="pendente">⏳ Pendente</option>
+              <option value="pendente">Pendente</option>
               <option value="concluido">Concluído / Faturado</option>
             </select>
           </div>

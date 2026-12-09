@@ -175,10 +175,10 @@ export const getLiberacaoMontagemStatus = (
 
   // Modo 'jogo_completo'
   const liberada = jogosMinimosFilhas > 0;
+  // Lista todas as filhas que ainda não têm peça pronta (só o número, para caber na tela).
   const gargalo = detalhesFilhas
     .filter((d) => d.jogosPossiveis === 0)
-    .map((d) => `${d.opId} (${d.produto})`)
-    .slice(0, 3)
+    .map((d) => d.opId)
     .join(', ');
 
   return {
@@ -190,7 +190,7 @@ export const getLiberacaoMontagemStatus = (
     filhasConcluidas,
     motivoBloqueio: liberada
       ? null
-      : `Aguardando 1º jogo completo das OPs filhas para liberar montagem (${gargalo || 'componentes em fabricação'}).`,
+      : `Aguardando 1º jogo completo das OPs filhas para liberar montagem. Faltam peças prontas em: ${gargalo || 'componentes em fabricação'}.`,
     detalhesFilhas,
   };
 };
