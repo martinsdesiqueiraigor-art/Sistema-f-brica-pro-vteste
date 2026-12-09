@@ -71,6 +71,14 @@ export default function App() {
   const [buscaGlobal, setBuscaGlobal] = useState('');
   const [agoraBannerMs, setAgoraBannerMs] = useState(() => Date.now());
 
+  // Operador não abre Configurações nem Saúde & Backups (nem por atalho ou link).
+  const ehOperador = store.usuario.role === 'producao' || store.usuario.role === 'operador';
+  useEffect(() => {
+    if (ehOperador && (paginaAtiva === 'config' || paginaAtiva === 'saude-sistema')) {
+      setPaginaAtiva('terminal-operador');
+    }
+  }, [ehOperador, paginaAtiva]);
+
   useEffect(() => {
     const t = setInterval(() => setAgoraBannerMs(Date.now()), 30000);
     return () => clearInterval(t);
@@ -258,6 +266,11 @@ export default function App() {
           onLogout={() => {
             if (store.backendMode === 'online') {
               void store.logout();
+            } else if (store.usuario.role !== 'admin') {
+              // Modo offline: o Operador não vê Configurações; o botão do avatar volta para Admin.
+              store.setUsuario({ username: 'admin', name: 'Administrador PCP', role: 'admin' });
+              store.addNotificacao('Sessão voltou para Administrador PCP.', 'success');
+              setPaginaAtiva('config');
             } else {
               store.addNotificacao('Sessão alterada para modo visitante.', 'warning');
               setPaginaAtiva('config');

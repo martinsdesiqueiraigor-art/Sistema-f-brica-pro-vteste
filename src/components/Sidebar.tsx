@@ -175,9 +175,9 @@ export const Sidebar: React.FC<Props> = ({
           rotulo: 'Saúde & Backups',
           icone: HeartPulse,
           count: null,
-          hidden: usuario.role !== 'admin' && usuario.role !== 'producao',
+          hidden: isOperador,
         },
-        { id: 'config', rotulo: 'Configurações & Backup', icone: Settings, count: null },
+        { id: 'config', rotulo: 'Configurações & Backup', icone: Settings, count: null, hidden: isOperador },
         { id: 'manual', rotulo: 'Manual do Sistema', icone: BookOpen, count: null },
       ],
     },
@@ -405,7 +405,7 @@ export const Sidebar: React.FC<Props> = ({
                   {usuario.name}
                 </div>
                 <div className="text-[10px] text-slate-400 uppercase font-semibold">
-                  {usuario.role === 'admin' ? 'Supervisor / PCP' : usuario.role}
+                  {usuario.role === 'admin' ? 'Supervisor / PCP' : isOperador ? 'Operador' : usuario.role}
                 </div>
               </div>
             </div>
@@ -415,7 +415,7 @@ export const Sidebar: React.FC<Props> = ({
               type="button"
               onClick={onLogout}
               className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors"
-              title="Trocar usuário / Sair"
+              title={isOperador ? 'Voltar para Administrador / Sair' : 'Trocar usuário / Sair'}
             >
               <LogOut className="w-4 h-4" />
             </button>
