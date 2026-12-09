@@ -789,3 +789,27 @@ export const exigeComentarioRetomada = (
 ): boolean => {
   return calcularDuracaoMinutos(parada.dataHoraInicio, agoraMs) >= Math.max(1, minMinutos);
 };
+
+/** Data local (fuso do aparelho) no formato AAAA-MM-DD. */
+export const dataLocalIso = (data: Date): string => {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${data.getFullYear()}-${p(data.getMonth() + 1)}-${p(data.getDate())}`;
+};
+
+/**
+ * Apontamentos concluídos do operador que terminaram hoje (dia local).
+ * Usa o horário de fim: um apontamento iniciado em outro dia e fechado hoje
+ * entra no histórico de hoje.
+ */
+export const apontamentosConcluidosHoje = (
+  apontamentos: ApontamentoMES[],
+  matricula: string,
+  agoraMs: number = Date.now()
+): ApontamentoMES[] => {
+  const hoje = dataLocalIso(new Date(agoraMs));
+  return apontamentos.filter((a) => {
+    if (a.operadorMatricula !== matricula || a.status !== 'Concluido') return false;
+    const ms = Date.parse(a.dataHoraFim || a.dataHoraInicio);
+    return !Number.isNaN(ms) && dataLocalIso(new Date(ms)) === hoje;
+  });
+};
