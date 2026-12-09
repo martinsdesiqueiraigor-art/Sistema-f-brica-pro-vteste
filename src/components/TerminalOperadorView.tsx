@@ -1928,6 +1928,10 @@ export const TerminalOperadorView: React.FC<Props> = ({
             ? Math.max(0, (opObj?.quantidade || 0) - boasJaConcluidasEtapa)
             : limite.maximo;
 
+          // Botões rápidos: na 1ª etapa o teto inclui tolerância de refugo; as peças
+          // boas nunca passam do que falta da meta da OP.
+          const qtdConcluir = Math.max(0, Math.min(maxBoasPermitidas, limite.maximo));
+
           const excedeuLimite = idxEtapa <= 0
             ? qtdBoasInput > maxBoasPermitidas
             : totalApontando > limite.maximo;
@@ -1996,12 +2000,12 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setQtdBoasInput(limite.maximo);
+                      setQtdBoasInput(qtdConcluir);
                       setRefugoInput(0);
                     }}
                     className="text-[10px] px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white font-bold cursor-pointer transition-colors"
                   >
-                    Sugerir Máx ({limite.maximo})
+                    Sugerir Máx ({qtdConcluir})
                   </button>
                 </div>
               </div>
@@ -2034,13 +2038,13 @@ export const TerminalOperadorView: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => {
-                      setQtdBoasInput(limite.maximo);
+                      setQtdBoasInput(qtdConcluir);
                       setRefugoInput(0);
                     }}
                     className="flex-1 min-h-[44px] px-3 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs cursor-pointer active:scale-95 transition-all"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Concluir 100% ({limite.maximo} un)</span>
+                    <span>Concluir 100% ({qtdConcluir} un)</span>
                   </button>
                   <button
                     type="button"

@@ -362,7 +362,6 @@ export default function App() {
                   setOrdemParaEditar(null);
                   setModalNovaOrdemOpen(true);
                 }}
-                onAvancarEtapa={store.handleAvancarEtapa}
                 onFinalizarOrdem={store.handleFinalizarOrdem}
                 onEditarOrdem={(o) => {
                   setOrdemParaEditar(o);

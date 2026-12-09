@@ -8,7 +8,6 @@ interface Props {
   produtos: Produto[];
   apontamentos?: ApontamentoMES[];
   onAbrirNovaOrdem: () => void;
-  onAvancarEtapa: (id: string) => void;
   onFinalizarOrdem: (id: string) => void;
   onEditarOrdem: (ordem: OrdemProducao) => void;
   onExcluirOrdem: (id: string) => void;
@@ -22,7 +21,6 @@ export const ProducaoView: React.FC<Props> = ({
   produtos,
   apontamentos = [],
   onAbrirNovaOrdem,
-  onAvancarEtapa,
   onFinalizarOrdem,
   onEditarOrdem,
   onExcluirOrdem,
@@ -34,7 +32,6 @@ export const ProducaoView: React.FC<Props> = ({
   const [busca, setBusca] = useState('');
   const [opReservasAberta, setOpReservasAberta] = useState<string | null>(null);
   void produtos;
-  void onApontarTerminal;
 
   const ordensFiltradas = ordens.filter((o) => {
     if (filtroStatus !== 'todos' && o.status !== filtroStatus) return false;
@@ -351,14 +348,17 @@ export const ProducaoView: React.FC<Props> = ({
                 <div className="flex items-center gap-2 self-end sm:self-auto">
                   {ordem.status !== 'concluido' && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => onAvancarEtapa(ordem.id)}
-                        className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
-                      >
-                        <Play className="w-3.5 h-3.5" />
-                        <span>Avançar Etapa (+15%)</span>
-                      </button>
+                      {onApontarTerminal && (
+                        <button
+                          type="button"
+                          onClick={() => onApontarTerminal(ordem.id)}
+                          title="O progresso da OP vem dos apontamentos feitos no Terminal do Operador"
+                          className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
+                        >
+                          <Play className="w-3.5 h-3.5" />
+                          <span>Apontar no Terminal</span>
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => onFinalizarOrdem(ordem.id)}

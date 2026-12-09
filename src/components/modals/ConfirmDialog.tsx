@@ -62,7 +62,7 @@ export const ConfirmDialog: React.FC<Props> = ({
               </button>
             </div>
 
-            <p className="mt-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">
+            <p className="mt-3 text-xs leading-relaxed whitespace-pre-line text-slate-600 dark:text-slate-300">
               {confirmacao.mensagem}
             </p>
 
