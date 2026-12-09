@@ -32,6 +32,9 @@ import {
 import { apiClient, UsuarioSistemaDTO } from '../services';
 import { QrLabelsModal } from './modals/QrLabelsModal';
 
+const HTML_OFFLINE_GITHUB =
+  'https://raw.githubusercontent.com/martinsdesiqueiraigor-art/sistema-f-brica-pro-vteste/main/public/sistema_fabrica_pro.html';
+
 interface Props {
   usuario: UsuarioApp;
   backendMode: 'checking' | 'online' | 'offline';
@@ -236,22 +239,51 @@ export const ConfigView: React.FC<Props> = ({
     reader.readAsText(file);
   };
 
+  const [avisoHtml, setAvisoHtml] = useState<string | null>(null);
+  const [baixandoHtml, setBaixandoHtml] = useState(false);
+
   const handleDownloadHtml = async () => {
-    try {
-      const res = await fetch('/sistema_fabrica_pro.html');
-      const text = await res.text();
-      const blob = new Blob([text], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'sistema_fabrica_pro.html';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-    } catch {
-      window.location.href = '/sistema_fabrica_pro.html';
+    setAvisoHtml(null);
+    setBaixandoHtml(true);
+    // Onde o arquivo pode estar: a própria página (quando já é o HTML offline),
+    // ao lado dela, na raiz do servidor da fábrica ou no GitHub (precisa de internet).
+    const candidatos: string[] = [];
+    const aqui = window.location.href.split('#')[0].split('?')[0];
+    if (/\.html?$/i.test(aqui)) candidatos.push(aqui);
+    candidatos.push(new URL('sistema_fabrica_pro.html', aqui).href);
+    candidatos.push(new URL('/sistema_fabrica_pro.html', aqui).href);
+    candidatos.push(HTML_OFFLINE_GITHUB);
+    let html: string | null = null;
+    for (const url of Array.from(new Set(candidatos))) {
+      try {
+        const res = await fetch(url, { cache: 'no-store' });
+        if (!res.ok) continue;
+        const text = await res.text();
+        // o arquivo verdadeiro tem vários MB e o ponto de montagem do app
+        if (text.length > 500_000 && text.includes('id="root"')) {
+          html = text;
+          break;
+        }
+      } catch {
+        // tenta o próximo
+      }
     }
+    setBaixandoHtml(false);
+    if (!html) {
+      setAvisoHtml(
+        'Não consegui obter o arquivo completo. Com internet, abra o link do GitHub abaixo e use "Baixar" no navegador.'
+      );
+      return;
+    }
+    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'sistema_fabrica_pro.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
   };
 
   return (
@@ -679,12 +711,21 @@ export const ConfigView: React.FC<Props> = ({
           <button
             type="button"
             onClick={handleDownloadHtml}
+            disabled={baixandoHtml}
             className="inline-flex items-center gap-2 px-4 py-2.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-xs font-bold shadow-xs transition-colors cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Baixar Arquivo .HTML Autônomo (Offline / WhatsApp)</span>
+            <span>{baixandoHtml ? 'Preparando arquivo…' : 'Baixar Arquivo .HTML Autônomo (Offline / WhatsApp)'}</span>
           </button>
         </div>
+        {avisoHtml && (
+          <p className="text-xs font-semibold text-red-600 dark:text-red-400">
+            {avisoHtml}{' '}
+            <a href={HTML_OFFLINE_GITHUB} target="_blank" rel="noreferrer" className="underline break-all">
+              {HTML_OFFLINE_GITHUB}
+            </a>
+          </p>
+        )}
       </div>
 
       {/* Central Administrativa de Etiquetas & Crachás QR */}
